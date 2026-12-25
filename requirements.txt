@@ -1,0 +1,4 @@
+UnityPy==1.25.4
+apsw-sqlite3mc==3.54.1.1
+numpy
+pillow

@@ -1,0 +1,19 @@
+# Lo que se compila
+/target/
+/Umajukebox*.exe
+/WebView2Loader.dll
+*.msi
+__pycache__/
+/.venv/
+
+# Lo que sale del juego: no es nuestro y no se publica
+/modelos/
+*.glb
+*.awb
+*.ogg
+
+# Lo de cada persona: historial, amigos, sesión de YouTube y mods
+/datos/
+
+# Otras cosas que haya en la carpeta
+/wii-gestor/

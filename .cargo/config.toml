@@ -1,0 +1,7 @@
+# Para compilar sin Visual Studio: solo con lo que trae Rust.
+[build]
+target = "x86_64-pc-windows-gnullvm"
+
+[target.x86_64-pc-windows-gnullvm]
+linker = "rust-lld"
+rustflags = ["-Clink-self-contained=yes"]

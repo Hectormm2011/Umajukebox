@@ -1,0 +1,42 @@
+[package]
+name = "umajukebox"
+version = "1.1.0"
+edition = "2024"
+description = "Caja de música de escritorio con chibis bailando"
+
+[dependencies]
+ab_glyph = "0.2.33"
+anyhow = "1.0.105"
+base64 = "0.23.1"
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "clipboard", "accesskit"] }
+egui = "0.38"
+glam = "0.34.4"
+glow = "0.17"
+flate2 = "1"
+gltf = { version = "1.4.1", features = ["KHR_texture_transform", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_specular", "KHR_materials_ior", "KHR_materials_transmission", "KHR_materials_volume", "extras"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+lofty = "0.26.0"
+rand = "0.10.5"
+rfd = "0.18.0"
+rodio = "0.23.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tao = "0.38.0"
+ureq = { version = "3.6.0", default-features = false, features = ["json", "native-tls", "gzip"] }
+windows = { version = "0.62", features = ["Media_Control", "Storage_Streams", "Foundation", "Foundation_Collections", "Win32_Security_Credentials", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Globalization", "Win32_Security", "Win32_System_JobObjects", "Win32_Graphics_Gdi", "Win32_Graphics_OpenGL"] }
+wry = "0.58.2"
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+strip = true
