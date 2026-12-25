@@ -11,7 +11,7 @@ Hace falta Windows 10 u 11 de 64 bits y el **Umamusume: Pretty Derby de Steam** 
 
 1. Descarga `Umajukebox.msi` de la [última versión](../../releases/latest) y ábrelo. No pide permisos de administrador. Windows puede
    avisar de que no conoce al autor, porque el instalador no está firmado: **Más información → Ejecutar de todas formas**.
-2. La primera vez, pulsa **Empezar** y espera unos segundos.
+2. La primera vez, elige el idioma, pulsa **Empezar** y espera unos segundos.
 
 No lleva nada del juego: los modelos y las canciones se leen de tu copia, que no se toca, así que tiene que seguir instalada. Cuando el
 juego se actualice: Menú → **Buscar novedades en el juego**.
@@ -89,7 +89,7 @@ extremo, y llegan si el otro abre la app en las 12 horas siguientes. Los archivo
 
 | Servicio | Buscar y elegir | Pausar y saltar | Qué hace falta |
 |---|---|---|---|
-| YouTube Music | Sí, y pegar enlaces | Sí | Nada. Sin Premium salen anuncios |
+| YouTube Music | Sí, y pegar enlaces | Sí | Nada. Sin Premium salen anuncios; los que se pueden saltar se saltan solos |
 | Spotify Premium | Sí, y ver tus listas | Sí | Tu propio Client ID (gratis, abajo) |
 | Spotify gratis | No: Spotify no lo permite | Sí | Tener Spotify sonando |
 | Archivos del PC | Sí: mp3, flac, ogg, wav, m4a, aac | Sí | Elegir la carpeta |

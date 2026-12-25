@@ -51,8 +51,13 @@ fn esperar_permiso(oido: &TcpListener, marca: &str, espera: Duration) -> Result<
         };
         c.set_nonblocking(false)?;
         c.set_read_timeout(Some(Duration::from_secs(3)))?;
-        let mut b = [0; 8192];
-        let n = c.read(&mut b).unwrap_or(0);
+        // Entera: si se cierra con algo sin leer, el navegador da error en vez de enseñar la respuesta.
+        let (mut b, mut n) = ([0; 8192], 0);
+        while !b[..n].ends_with(b"\r\n\r\n")
+            && let Ok(k @ 1..) = c.read(&mut b[n..])
+        {
+            n += k;
+        }
         let texto = String::from_utf8_lossy(&b[..n]);
         let ruta = texto.split_whitespace().nth(1).unwrap_or_default();
         let vale = ruta.starts_with("/callback?") && parametro(ruta, "state").as_deref() == Some(marca);

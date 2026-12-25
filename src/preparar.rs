@@ -1,7 +1,7 @@
 //! El asistente de la versión instalada: la primera vez prepara la caja y las listas de personajes, bailes y
 //! canciones con la copia de Umamusume que haya en el ordenador, usando el extractor que va en `extractor/`.
 
-use crate::{cancion::Idioma, letrero::letras_de_egui};
+use crate::{cancion::{Guardado, Idioma}, letrero::letras_de_egui};
 use egui::{Align2, Color32, CornerRadius, FontId, Rect, RichText, Stroke, vec2};
 use std::{
     io::Read,
@@ -42,6 +42,15 @@ pub fn extractor(base: &Path) -> Option<Command> {
 
 /// Se escribe al terminar. Cambia de número cuando las versiones nuevas preparan los datos de otra manera.
 const LISTO: &str = "2";
+
+fn ajustes(base: &Path) -> PathBuf {
+    base.join("datos/umajukebox.json")
+}
+
+/// Si ya se ha usado: entonces el idioma no se pregunta.
+pub fn estrenada(base: &Path) -> bool {
+    ajustes(base).exists()
+}
 
 fn listo(base: &Path) -> PathBuf {
     base.join("modelos/listo")
@@ -132,6 +141,7 @@ impl Drop for Grupo {
 }
 
 enum Paso {
+    Idioma,
     Inicio,
     Trabajando,
     SinJuego,
@@ -170,10 +180,11 @@ pub fn ejecutar(base: PathBuf, solo: bool) -> Result<(), String> {
     let crear = move |cc: &eframe::CreationContext| {
         cc.egui_ctx.set_fonts(letras_de_egui());
         cc.egui_ctx.set_theme(egui::Theme::Light);
+        let nueva = !estrenada(&base) && !solo;
         Ok(Box::new(Asistente {
+            idioma: if nueva { Idioma::de_windows() } else { Guardado::leer(&ajustes(&base)).idioma },
+            paso: if nueva { Paso::Idioma } else { Paso::Inicio },
             base,
-            idioma: Idioma::de_windows(),
-            paso: Paso::Inicio,
             noticias: None,
             grupo: None,
             carpeta: None,
@@ -194,6 +205,17 @@ impl Asistente {
             Idioma::Espanol => es,
             Idioma::Ingles => en,
             Idioma::Japones => crate::idiomas::en_japones(en),
+        }
+    }
+
+    fn elegir_idioma(&mut self, i: Idioma, ctx: &egui::Context) {
+        self.idioma = i;
+        if let Err(e) = (Guardado { idioma: i, ..Default::default() }).escribir(&ajustes(&self.base)) {
+            return self.paso = Paso::Fallo(format!("{e:#}"));
+        }
+        self.paso = Paso::Inicio;
+        if esta_listo(&self.base) {
+            self.abrir(ctx);
         }
     }
 
@@ -339,12 +361,31 @@ impl eframe::App for Asistente {
         ui.painter().rect_filled(arriba, 0.0, VERDE);
         ui.painter().text(arriba.center(), Align2::CENTER_CENTER, "Umajukebox", FontId::proportional(27.0), Color32::WHITE);
         let dentro = Rect::from_min_max(arriba.left_bottom() + vec2(34.0, 24.0), zona.max - vec2(34.0, 24.0));
+        let mut elegido = None;
         ui.scope_builder(egui::UiBuilder::new().max_rect(dentro), |ui| {
             ui.visuals_mut().override_text_color = Some(MARRON);
             ui.spacing_mut().item_spacing.y = 12.0;
             let texto = |ui: &mut egui::Ui, s: &str| ui.label(RichText::new(s).size(16.0));
             let titulo = |ui: &mut egui::Ui, s: &str| ui.label(RichText::new(s).size(20.0));
             match &self.paso {
+                Paso::Idioma => {
+                    ui.vertical_centered(|ui| {
+                        titulo(ui, "Idioma · Language · 言語");
+                        ui.add_space(14.0);
+                        // El de Windows, en verde.
+                        for (i, s) in [(Idioma::Espanol, "Español"), (Idioma::Ingles, "English"), (Idioma::Japones, "日本語")] {
+                            let (fondo, letra) = if i == self.idioma { (VERDE, Color32::WHITE) } else { (Color32::WHITE, MARRON) };
+                            let b = egui::Button::new(RichText::new(s).size(20.0).color(letra))
+                                .fill(fondo)
+                                .stroke(Stroke::new(1.5, Color32::from_rgb(150, 140, 150)))
+                                .corner_radius(10)
+                                .min_size(vec2(260.0, 54.0));
+                            if ui.add(b).clicked() {
+                                elegido = Some(i);
+                            }
+                        }
+                    });
+                }
                 Paso::Inicio => {
                     titulo(ui, self.t("¡Falta un paso!", "One more step!"));
                     texto(ui, self.t(
@@ -409,7 +450,7 @@ impl eframe::App for Asistente {
                                 self.empezar(&ctx);
                             }
                         }
-                        Paso::Trabajando => {}
+                        Paso::Idioma | Paso::Trabajando => {}
                         Paso::Hecho => {
                             if boton(ui, self.t("Abrir", "Open"), true) {
                                 self.abrir(&ctx);
@@ -431,5 +472,8 @@ impl eframe::App for Asistente {
                 });
             });
         });
+        if let Some(i) = elegido {
+            self.elegir_idioma(i, &ctx);
+        }
     }
 }

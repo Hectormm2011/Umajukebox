@@ -62,6 +62,11 @@ const VIGILANTE: &str = r#"(()=>{
   const U = window.__uma, rep = () => document.querySelector('#movie_player');
   const id = () => new URLSearchParams(location.search).get('v');
   const anuncio = () => !!document.querySelector('.ad-showing');
+  // El botón de «Saltar» de los anuncios que lo tienen, en cuanto se puede pulsar. Los demás se esperan.
+  const saltar = () => { if (!anuncio()) return;
+    const b = [...document.querySelectorAll('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button')].find(b => b.offsetParent && !b.disabled);
+    if (b) b.click(); };
+  setInterval(saltar, 250);
   const contar = fin => { const v = document.querySelector('video'); window.ipc.postMessage(JSON.stringify({
     host: location.host, id: U.mia || id(), t: v ? v.currentTime : 0, d: v && isFinite(v.duration) ? v.duration : 0,
     pausa: v ? v.paused : true, anuncio: anuncio(), fin, salto: U.salto,

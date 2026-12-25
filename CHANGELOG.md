@@ -4,15 +4,21 @@ Every version, with its installer, is in [Releases](../../releases). / Todas, co
 
 ## 1.2.2
 
+- The app asks for your language the first time you open it.
+- YouTube ads are skipped as soon as YouTube allows it.
 - A friend's song keeps showing "Request from" and their name after closing the app, and no longer does when you request that song yourself.
 - Game songs from friends also arrive if only your other version of the game (Japanese or global) has them.
 - A looped song is sent to friends only once.
+- When connecting Spotify, the browser no longer sometimes shows an error at the end.
 
 <!-- -->
 
+- La primera vez que se abre, la app pregunta el idioma.
+- Los anuncios de YouTube se saltan en cuanto YouTube lo permite.
 - En la canción de un amigo se sigue leyendo «Petición de» y su nombre tras cerrar la app, y ya no cuando esa misma canción la pides tú.
 - Las canciones del juego que mandan los amigos llegan también si solo las tiene tu otra versión del juego (japonesa o global).
 - Una canción en bucle se manda a los amigos una sola vez.
+- Al conectar Spotify, el navegador ya no enseña a veces un error al final.
 
 ## 1.2.1
 

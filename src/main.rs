@@ -74,7 +74,7 @@ fn main() {
     // Donde está el código, los datos se rehacen solo si se pide.
     let casa = instalada.clone().or_else(|| carpeta_base().filter(|d| pide("--preparar") && preparar::extractor(d).is_some()));
     if let Some(d) = casa
-        && (pide("--preparar") || !preparar::esta_listo(&d) && !pide("--igualmente"))
+        && (pide("--preparar") || !pide("--igualmente") && (!preparar::esta_listo(&d) || !preparar::estrenada(&d) && !pide("--datos")))
     {
         if let Err(e) = preparar::ejecutar(d, pide("--solo")) {
             unsafe { MessageBoxW(None, &HSTRING::from(e), w!("Umajukebox"), MB_ICONERROR) };
