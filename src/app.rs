@@ -1334,11 +1334,15 @@ impl App {
         if self.guardar_a.is_some_and(|t| ahora > t) {
             self.guardar();
         }
-        for f in self.ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect::<Vec<_>>()) {
-            if self.panel == Some(Panel::Mods) || panel_mods::parece(&f) {
-                self.anadir_mods(|| vec![f]);
-                self.panel = Some(Panel::Mods);
-            } else if self.panel == Some(Panel::Pedir) && self.pestana == Pestana::Playlists && self.es_mia(self.playlist) {
+        let soltados = self.ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect::<Vec<_>>());
+        // Los de un mod, todos a la vez: pueden ser las piezas de uno solo.
+        let (de_mods, otros): (Vec<_>, Vec<_>) = soltados.into_iter().partition(|f| self.panel == Some(Panel::Mods) || panel_mods::parece(f));
+        if !de_mods.is_empty() {
+            self.anadir_mods(|| de_mods);
+            self.panel = Some(Panel::Mods);
+        }
+        for f in otros {
+            if self.panel == Some(Panel::Pedir) && self.pestana == Pestana::Playlists && self.es_mia(self.playlist) {
                 self.archivos_a_playlist(self.playlist, || vec![f]);
             } else if f.is_dir() {
                 self.leer_carpeta(f);

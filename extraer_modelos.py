@@ -149,7 +149,9 @@ def nombres_personajes(persistent: Path) -> dict[str, str]:
 # =============================================================================
 def leer_asset(persistent: str, a: Asset) -> bytes | None:
     if a.nombre in (mods := _ctx.get("mods", {})):
-        return leer_mod(mods[a.nombre], a)
+        if datos := leer_mod(mods[a.nombre], a):
+            return datos
+        del mods[a.nombre]  # está roto: mejor el del juego que nada
     return leer_original(persistent, a)
 
 
@@ -173,21 +175,57 @@ def leer_mod(ruta: Path, a: Asset | None) -> bytes | None:
     return None
 
 
-def identificar_mod(ruta: Path, assets: dict[str, Asset]) -> str | None:
-    """Qué archivo del juego sustituye un mod: lo lleva apuntado dentro y, si no, por cómo se llama."""
-    suyo = ruta.name.lower()
-    por_nombre = [a for n, a in assets.items() if a.hash.lower() == suyo or n.rsplit("/", 1)[-1] == suyo.split(".")[0]]
-    for a in (*por_nombre, None):
-        if datos := leer_mod(ruta, a):
-            nombres = [n for o in UnityPy.load(datos).objects if o.type.name == "AssetBundle"
-                       for n in (o.read().m_Name, *(k for k, _ in o.read().m_Container))]
-            for n in nombres:
-                n = n.lower().removeprefix("assets/_gallop/resources/bundle/resources/")
-                if (n := re.sub(r"\.(a|prefab|png|asset)$", "", n)) in assets:
-                    return n
-            if len(por_nombre) == 1:
-                return por_nombre[0].nombre
-    return None
+def esta_entero(ruta: str) -> bool:
+    """Si mide lo que dice su cabecera: la firma, la versión, dos textos y el tamaño."""
+    with open(ruta, "rb") as f:
+        cabeza = f.read(128)
+    partes = cabeza[12:].split(b"\0", 2)
+    return len(partes) == 3 and len(partes[2]) >= 8 and int.from_bytes(partes[2][:8], "big") <= os.path.getsize(ruta)
+
+
+def identificar_mods(lista: list, assets: dict[str, Asset]) -> list[str | None]:
+    """Qué archivo del juego sustituye cada uno de un mod, dados como (dónde está, ruta dentro del mod). Cada
+    cargador los nombra a su manera: con el código del juego, con la ruta entera, con el final de la ruta o de
+    cualquier forma. En ese último caso se mira lo que llevan apuntado dentro."""
+    codigos, finales = {}, collections.defaultdict(list)
+    for a in assets.values():
+        codigos[a.hash.lower()] = a
+        finales[a.nombre.rsplit("/", 1)[-1]].append(a)
+
+    def por_ruta(ruta: str) -> list[Asset]:
+        """Los que pueden ser según cómo se llama."""
+        partes = ruta.lower().replace("\\", "/").split("/")
+        for final in dict.fromkeys((partes[-1], partes[-1].split(".")[0])):
+            if final in codigos:
+                return [codigos[final]]
+            # Delante de la ruta del juego puede haber cualquier carpeta: la del mod, «assets», «PC-s»…
+            for i in range(len(partes)):
+                if a := assets.get("/".join((*partes[i:-1], final))):
+                    return [a]
+            if final in finales:
+                return finales[final]
+        return []
+
+    def por_dentro(ruta: Path, candidatos: list[Asset]) -> str | None:
+        for a in (*candidatos, None):
+            if datos := leer_mod(ruta, a):
+                nombres = [n for o in UnityPy.load(datos).objects if o.type.name == "AssetBundle"
+                           for n in (o.read().m_Name, *(k for k, _ in o.read().m_Container))]
+                quiza = [a for n in nombres for a in por_ruta(re.sub(r"\.(a|prefab|png|asset|mat|fbx)$", "", n.lower()))]
+                return next((a.nombre for a in quiza if not candidatos or a in candidatos), None)
+        return None
+
+    r = []
+    for en, ruta in lista:
+        candidatos = por_ruta(ruta)
+        try:
+            if not esta_entero(en):
+                r.append(None)
+            else:
+                r.append(candidatos[0].nombre if len(candidatos) == 1 else por_dentro(Path(en), candidatos))
+        except Exception:  # un archivo raro no estropea los demás
+            r.append(None)
+    return r
 
 
 def descifrar(datos: np.ndarray, clave: int) -> bytes:
@@ -205,7 +243,7 @@ class Paquete:
     def __init__(self, persistent: str, assets: list[Asset]):
         self.archivos, self.faltan = {}, []
         self.principal = None
-        self._leidos = {}
+        self._leidos, self._originales = {}, {}
         for a in assets:
             datos = leer_asset(persistent, a)
             if datos is None:
@@ -220,7 +258,9 @@ class Paquete:
                 uno = next(iter(UnityPy.load(datos).assets), None)
                 original = leer_original(persistent, a)
                 for f in UnityPy.load(original).assets if original and uno else ():
-                    self.archivos.setdefault(f.name.lower(), next(x for x in self.archivos.values() if x.name == uno.name))
+                    suyo = next(x for x in self.archivos.values() if x.name == uno.name)
+                    self.archivos.setdefault(f.name.lower(), suyo)
+                    self._originales[suyo.name] = f
 
     def seguir(self, origen, pptr):
         """Objeto leído al que apunta un PPtr, o None. `origen` es su SerializedFile."""
@@ -230,12 +270,34 @@ class Paquete:
         if pptr.m_FileID:
             externo = origen.externals[pptr.m_FileID - 1].path.rsplit("/", 1)[-1].lower()
             f = self.archivos.get(externo)
-        if f is None or pptr.m_PathID not in f.objects:
+        if f is None:
             return None
         clave = (f.name, pptr.m_PathID)
         if clave not in self._leidos:
-            self._leidos[clave] = f.objects[pptr.m_PathID].read()
+            o = f.objects.get(pptr.m_PathID) or self._el_mismo(f, pptr.m_PathID)
+            self._leidos[clave] = o and o.read()
         return self._leidos[clave]
+
+    def _el_mismo(self, f, ident: int):
+        """Un mod vuelto a montar con Unity numera sus objetos de otra manera: vale el que sea de la misma
+        clase y se llame igual, o el único que haya de ella."""
+        original = self._originales.get(f.name)
+        if not original or ident not in original.objects:
+            return None
+        buscado = original.objects[ident]
+        nombre = getattr(buscado.read(), "m_Name", "")
+        iguales = [o for o in f.objects.values() if o.type == buscado.type]
+        return next((o for o in iguales if nombre and getattr(o.read(), "m_Name", "") == nombre), iguales[0] if len(iguales) == 1 else None)
+
+
+def imagen_de(tex) -> Image.Image:
+    """La de la textura, o la que traiga un mod para ella."""
+    if suya := _ctx.get("imagenes", {}).get(tex.m_Name.lower()):
+        try:
+            return Image.open(suya).convert("RGBA")
+        except (OSError, Image.DecompressionBombError):
+            pass
+    return tex.image
 
 
 def archivo_de(obj):
@@ -473,7 +535,7 @@ class Exportador:
         ligera = "normal" in self.t
         clave = id(tex), modo if modo in ("MULTIPLICA", "SUMA") or ligera and modo == "OPAQUE" else ""
         if clave not in self.texturas:
-            img = tex.image
+            img = imagen_de(tex)
             if ligera:
                 if max(img.size) > 512:
                     img = img.resize([max(x * 512 // max(img.size), 1) for x in img.size], Image.LANCZOS)
@@ -1598,16 +1660,14 @@ def servir(args):
         if pedido is None:
             os._exit(0)  # sin esperar al hilo que escucha
         pedido, *resto = pedido.split("\t")
-        if pedido == "mod":
-            try:
-                n = identificar_mod(Path(resto[0]), assets)
-            except OSError:
-                n = None
-            print(f"@ok {n}" if n else "@no no es un archivo del juego que conozca", flush=True)
+        if pedido == "mods":
+            print("@ok", json.dumps(identificar_mods(json.loads(resto[0]), assets)), flush=True)
             continue
         carpeta, _, cual = pedido.partition("/")
         como = resto[0] if resto else cual
-        _ctx["mods"] = {n: Path(r) for n, _, r in (x.partition("|") for x in resto[1:])}
+        _ctx["mods"], _ctx["imagenes"] = {}, {}
+        for n, _, r in (x.partition("|") for x in resto[1:]):
+            _ctx["imagenes" if n.startswith("imagen/") else "mods"][n.removeprefix("imagen/")] = Path(r)
         if carpeta == "letras":
             versos = letra_del_juego(int(cual))
             if versos:

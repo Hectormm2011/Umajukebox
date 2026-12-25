@@ -1,6 +1,6 @@
 [package]
 name = "umajukebox"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 description = "Caja de música de escritorio con chibis bailando"
 
@@ -29,6 +29,8 @@ wry = "0.58.2"
 x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+sevenz-rust2 = { version = "0.30.0", default-features = false, features = ["util", "bzip2", "ppmd"] }
+rar-reader = "0.1.0"
 
 [profile.dev]
 opt-level = 1

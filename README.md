@@ -8,7 +8,7 @@ own files, and a chibi dances to them.
 - **Every song, dance, character and outfit** in your copy of the game, chibi or full size.
 - **Synced lyrics** on the jukebox screen, with romaji and translation.
 - **Playlists** that mix songs from anywhere, with shuffle and loop.
-- **Mods**: your own `.glb` / `.vrm` models, and modded game files (`pfb_bdy…`).
+- **Mods**: your own `.glb` / `.vrm` models, and mods made for the game (`.zip`, `.7z`, `.rar` or folders).
 - **Friends**: add each other by ID, send playlists and now and then get each other's songs.
 - In English, Spanish and Japanese.
 
@@ -23,19 +23,30 @@ You need Windows 10 or 11 (64-bit) and **Umamusume: Pretty Derby from Steam** (G
 Nothing from the game is included: models and songs are read from your own copy, which is never modified, so keep it installed.
 When the game updates: Menu → **Look for new content**.
 
+## Versions
+
 New versions show up in the Menu, and install with one click. Your playlists, history, friends and mods are kept.
+
+**[All versions](../../releases)**, each with its installer · [What changed in each one](CHANGELOG.md)
 
 ## Mods
 
-Menu → **Mods**, or just drop the files on the window. A `.zip` works too.
+Menu → **Mods**, or just drop them on the window: loose files, folders, `.zip`, `.7z` or `.rar`, also one inside another.
 
 | File | What it does |
 |---|---|
 | `.glb`, `.vrm` | A new character, a new outfit for someone, or a replacement. It dances if its skeleton is humanoid (VRM, Mixamo, Blender, Unity, MMD names…) |
-| Modded game files (UnityFS, such as `pfb_bdy1017_00`) | It knows which character and outfit it's for. Use it as an extra outfit or replace the original |
+| Modded game files (UnityFS, such as `pfb_bdy1017_00`) | It knows which character and outfit they're for. Use them as an extra outfit or replace the original |
+| Textures as images (`tex_bdy1017_00_diff.png`) | Replace the one with that name |
+
+Game mods are read however they come: with the game's folders (`assets/3d/chara/…`), all together, named with the game's codes
+(`dat`) or with any other name; encrypted or not; with `setting.json`, `meta.json` or `umml-mod.json`. If a mod has several versions
+or options, each one is listed and only the default one is on. Sounds, menus and backgrounds are ignored: only characters change.
 
 **Save the dancer** exports the current model as `.glb`, to edit it in Blender.
 Not supported: `.fbx` and `.pmx` (convert them to `.glb` with Blender), facial expressions and cloth physics on your own models.
+
+If an archive has a password or won't open, extract it and drop the folder.
 
 ## Lyrics
 

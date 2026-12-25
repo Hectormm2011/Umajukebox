@@ -96,9 +96,15 @@ impl Despensa {
     }
 
     /// A qué archivo del juego sustituye el de un mod.
-    pub fn identificar(&self, region: &str, juego: &str, ruta: &Path) -> Result<String> {
+    pub fn identificar(&self, region: &str, juego: &str, l: &[(PathBuf, String)]) -> Result<Vec<Option<String>>> {
         let mut a = self.ayudante.lock().unwrap_or_else(|e| e.into_inner());
-        self.preguntar(&mut a, region, juego, &format!("mod\t{}", ruta.display()))
+        let mut r = vec![];
+        // De pocos en pocos: así ninguna línea es enorme.
+        for l in l.chunks(200) {
+            let r1 = self.preguntar(&mut a, region, juego, &format!("mods\t{}", serde_json::to_string(l)?))?;
+            r.extend(serde_json::from_str::<Vec<Option<String>>>(&r1).context("No he podido leer los modelos del juego")?);
+        }
+        Ok(r)
     }
 
     fn preguntar(&self, a: &mut Option<Ayudante>, region: &str, juego: &str, pedido: &str) -> Result<String> {

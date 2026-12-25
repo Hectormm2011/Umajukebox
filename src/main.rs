@@ -5,6 +5,7 @@ mod ajeno;
 mod app;
 mod amigos;
 mod cancion;
+mod comprimidos;
 mod despensa;
 mod dibujo;
 mod hca;

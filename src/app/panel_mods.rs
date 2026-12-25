@@ -40,12 +40,11 @@ pub(super) fn meter(datos: &mut Datos, mods: &[Mod]) {
 
 /// Si al soltarlo en la ventana es para los mods y no una canción.
 pub(super) fn parece(f: &Path) -> bool {
-    let e = f.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if ["glb", "vrm", "zip"].contains(&e.as_str()) {
-        return true;
+    if f.is_dir() {
+        return mods::es_carpeta_de_mod(f);
     }
-    let mut b = [0; 7];
-    f.is_file() && std::fs::File::open(f).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut b)).is_ok() && &b == b"UnityFS"
+    let e = f.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    ["glb", "vrm", "zip", "7z", "rar"].contains(&e.as_str()) || crate::comprimidos::cabeza(f).starts_with(b"UnityFS") || mods::es_imagen(f)
 }
 
 impl App {
@@ -73,15 +72,18 @@ impl App {
             if l.is_empty() {
                 return Ok(vec![]);
             }
-            mods::anadir(&carpeta, l, |r| d.identificar(&region, &juego, r))
+            mods::anadir(&carpeta, l, |l| d.identificar(&region, &juego, l))
         };
         self.aparte(trabajo, |a, r| match r {
             Ok(l) if l.is_empty() => {}
             Ok(l) => {
                 a.mods = mods::leer(&a.en.join("mods"));
                 meter(&mut a.datos, &a.mods);
-                a.avisar(format!("{} {}", a.t("Mod añadido:", "Mod added:"), l.iter().map(|m| m.nombre.as_str()).collect::<Vec<_>>().join(", ")));
-                a.ver_mod(&l[0]);
+                let mut n: Vec<&str> = l.iter().map(|m| m.nombre.as_str()).collect();
+                n.dedup();
+                let mas = if n.len() > 3 { format!(" (+{})", n.len() - 3) } else { String::new() };
+                a.avisar(format!("{} {}{mas}", a.t("Mod añadido:", "Mod added:"), n[..n.len().min(3)].join(", ")));
+                a.ver_mod(l.iter().find(|m| m.activo).unwrap_or(&l[0]));
             }
             Err(e) => a.avisar(format!("{e:#}")),
         });
@@ -89,12 +91,25 @@ impl App {
 
     /// Pone a bailar a quien lo lleva.
     fn ver_mod(&mut self, m: &Mod) {
-        let id = if m.uso == Uso::Personaje { m.id() } else { m.uma };
+        let id = match m.uso {
+            Uso::Personaje => m.id(),
+            // El que baila, si también lo cambia.
+            _ if m.uma < 1000 && m.piezas_para(self.personaje).next().is_some() => self.personaje,
+            _ if m.uma < 1000 => m.alguno().unwrap_or(0),
+            _ => m.uma,
+        };
         if self.datos.personajes.iter().any(|p| p.id == id) {
             self.guardado.personaje = Some(id);
             self.personaje = id;
+            let suyos = m.trajes_de(id);
             if m.uso == Uso::Traje {
                 self.guardado.trajes.insert(id, m.traje());
+            } else if m.uso == Uso::Sustituir && !suyos.is_empty() && !suyos.contains(self.guardado.trajes.get(&id).unwrap_or(&String::new())) {
+                // Uno de los que cambia, si se lo puede poner.
+                let p = self.datos.personajes.iter().find(|p| p.id == id);
+                if let Some(t) = p.and_then(|p| p.trajes.iter().find(|t| suyos.contains(&t.id))).map(|t| t.id.clone()) {
+                    self.guardado.trajes.insert(id, t);
+                }
             }
             self.cambiado();
         }
@@ -152,6 +167,9 @@ impl App {
             if ui.add(b).clicked() {
                 self.anadir_mods(|| rfd::FileDialog::new().pick_files().unwrap_or_default());
             }
+            if ui.button(self.t("Carpeta", "Folder")).on_hover_text(self.t("Añade un mod que ya está descomprimido", "Adds a mod you've already unzipped")).clicked() {
+                self.anadir_mods(|| rfd::FileDialog::new().pick_folders().unwrap_or_default());
+            }
             if ui.button(self.t("Abrir la carpeta", "Open the folder")).clicked() {
                 let d = self.en.join("mods");
                 let _ = std::fs::create_dir_all(&d);
@@ -166,8 +184,8 @@ impl App {
             }
         });
         ui.add(egui::Label::new(egui::RichText::new(self.t(
-            "Valen modelos .glb y .vrm, los archivos modificados del propio juego (pfb_bdy…) y los .zip con cualquiera de ellos. También puedes arrastrarlos a la ventana.",
-            "You can add .glb and .vrm models, modded files from the game itself (pfb_bdy…) and .zip files with any of them. You can also drop them on the window.",
+            "Valen modelos .glb y .vrm, y los mods del juego vengan como vengan: en .zip, .7z o .rar, en carpetas o sueltos. También puedes arrastrarlos a la ventana.",
+            "You can add .glb and .vrm models, and mods made for the game however they come: .zip, .7z, .rar, folders or loose files. You can also drop them on the window.",
         )).size(27.0 * l.esc).color(GRIS)).wrap());
         let (mut cambiado, mut quitar, mut ver) = (None, None, None);
         let actual = (self.personaje < PRIMERO).then_some(self.personaje);
@@ -196,7 +214,7 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         let usos = [
                             (Uso::Personaje, self.t("Personaje nuevo", "New character"), m.modelo.is_some()),
-                            (Uso::Traje, self.t("Traje nuevo", "New outfit"), m.modelo.is_some() || m.cuerpo().is_some()),
+                            (Uso::Traje, self.t("Traje nuevo", "New outfit"), m.modelo.is_some() || m.uma >= 1000 && m.cuerpo().is_some()),
                             (Uso::Sustituir, self.t("Sustituir", "Replace"), true),
                         ];
                         for (u, s, _) in usos.into_iter().filter(|u| u.2) {
@@ -207,6 +225,12 @@ impl App {
                                 }
                                 cambiado = Some(i);
                             }
+                        }
+                        let cuantos = if m.uma < 1000 { m.cuantos() } else { 0 };
+                        if cuantos > 0 {
+                            ui.label(format!("→ {cuantos} {}", if cuantos == 1 { self.t("personaje", "character") } else { self.t("personajes", "characters") }));
+                        } else if m.uso == Uso::Sustituir && m.uma < 1000 && !m.piezas.is_empty() {
+                            ui.label(format!("→ {}", self.t("todos los personajes", "every character")));
                         }
                         if m.uso != Uso::Personaje && m.uma >= 1000 {
                             let quien = self.datos.personajes.iter().find(|p| p.id == m.uma).map(|p| self.nombre(p).to_owned());

@@ -16,7 +16,11 @@ Hace falta Windows 10 u 11 de 64 bits y el **Umamusume: Pretty Derby de Steam** 
 No lleva nada del juego: los modelos y las canciones se leen de tu copia, que no se toca, así que tiene que seguir instalada. Cuando el
 juego se actualice: Menú → **Buscar novedades en el juego**.
 
+## Versiones
+
 Las versiones nuevas salen en el Menú y se instalan con un clic. Tus playlists, historial, amigos y mods se quedan como están.
+
+**[Todas las versiones](../../releases)**, cada una con su instalador · [Qué cambió en cada una](CHANGELOG.md)
 
 ## Pedir canciones
 
@@ -60,15 +64,20 @@ Todo está en el **Menú**:
 
 ## Mods
 
-Menú → **Mods**, o arrastra los archivos a la ventana. También valen dentro de un `.zip`.
+Menú → **Mods**, o arrástralos a la ventana: archivos sueltos, carpetas, `.zip`, `.7z` o `.rar`, también uno dentro de otro.
 
 | Archivo | Para qué sirve |
 |---|---|
 | `.glb`, `.vrm` | Un personaje nuevo, un traje nuevo para alguien o un sustituto. Baila si su esqueleto es de persona (VRM, Mixamo, Blender, Unity, MMD…) |
-| Archivos modificados del juego (UnityFS, como `pfb_bdy1017_00`) | Sabe solo de qué personaje y traje es. Puede ser un traje más o sustituir al original |
+| Archivos modificados del juego (UnityFS, como `pfb_bdy1017_00`) | Sabe solo de qué personaje y traje son. Pueden ser un traje más o sustituir al original |
+| Texturas en imagen (`tex_bdy1017_00_diff.png`) | Cambian la que se llama así |
+
+Los mods del juego se leen vengan como vengan: con las carpetas del juego (`assets/3d/chara/…`), todos juntos, con los códigos del
+juego (`dat`) o con cualquier otro nombre; cifrados o sin cifrar; con `setting.json`, `meta.json` o `umml-mod.json`. Si un mod trae varias
+versiones u opciones, salen todas y solo está encendida la de fábrica. Los sonidos, menús y fondos se ignoran: solo cambian los personajes.
 
 **Guardar el que baila** guarda el modelo como `.glb` para cambiarlo con Blender. No valen `.fbx` ni `.pmx` (pásalos a `.glb` con Blender), y
-los modelos propios no cambian de cara ni mueven la ropa.
+los modelos propios no cambian de cara ni mueven la ropa. Si un comprimido tiene contraseña o no se abre, descomprímelo y arrastra la carpeta.
 
 ## Amigos
 
