@@ -319,7 +319,7 @@ mod pruebas_en_linea {
     #[test]
     #[ignore = "necesita internet"]
     fn se_encuentran() {
-        let c = |t: &str, a: &str, d: f32| Cancion { titulo: t.into(), artista: a.into(), duracion: d, album: String::new(), portada: None, fuente: Fuente::Spotify("x".into()) };
+        let c = |t: &str, a: &str, d: f32| Cancion { titulo: t.into(), artista: a.into(), duracion: d, album: String::new(), portada: None, de: None, fuente: Fuente::Spotify("x".into()) };
         for (c, video) in [(c("アイドル", "YOASOBI", 213.0), None), (c("Bohemian Rhapsody", "Queen", 354.0), None), (c("Me gustas tú", "Manu Chao", 240.0), None), (c("zxqv no existe", "nadie", 10.0), None)] {
             let l = buscar_letra(&c, video);
             let Ok(Some(mut l)) = l else {

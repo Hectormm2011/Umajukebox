@@ -228,7 +228,7 @@ impl Compartida {
             "sp" => Fuente::Spotify(self.id.clone()),
             _ => return None,
         };
-        Some(Cancion { fuente, titulo: self.titulo.clone(), artista: self.artista.clone(), album: String::new(), duracion: self.duracion, portada: self.portada.clone() })
+        Some(Cancion { fuente, titulo: self.titulo.clone(), artista: self.artista.clone(), album: String::new(), duracion: self.duracion, portada: self.portada.clone(), de: None })
     }
 }
 
@@ -574,7 +574,7 @@ mod pruebas {
     }
 
     fn yt(n: usize) -> Cancion {
-        Cancion { fuente: Fuente::YouTube(format!("video{n:06}")), titulo: format!("Canción número {n}"), artista: format!("Artista {}", n * 7919 % 1000), album: String::new(), duracion: 200.0, portada: Some(format!("https://i.ytimg.com/vi/video{n:06}/hq.jpg")) }
+        Cancion { fuente: Fuente::YouTube(format!("video{n:06}")), titulo: format!("Canción número {n}"), artista: format!("Artista {}", n * 7919 % 1000), album: String::new(), duracion: 200.0, portada: Some(format!("https://i.ytimg.com/vi/video{n:06}/hq.jpg")), de: None }
     }
 
     #[test]

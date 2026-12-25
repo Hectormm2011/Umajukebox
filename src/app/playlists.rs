@@ -143,7 +143,7 @@ impl App {
         let esta = p.canciones.iter().any(|x| x.fuente == c.fuente);
         let nombre = p.nombre.clone();
         if !esta {
-            p.canciones.push(c);
+            p.canciones.push(Cancion { de: None, ..c });
             self.cambiado();
         }
         let s = if esta { self.t("Ya estaba en", "It was already in") } else { self.t("Añadida a", "Added to") };

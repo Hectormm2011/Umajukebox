@@ -19,6 +19,7 @@ pub fn leer(ruta: &Path) -> Cancion {
         album: String::new(),
         duracion: 0.0,
         portada: Some(format!("archivo:{}", ruta.display())),
+        de: None,
     };
     if let Ok(f) = lofty::read_from_path(ruta) {
         c.duracion = f.properties().duration().as_secs_f32();

@@ -28,6 +28,9 @@ pub struct Cancion {
     /// Dirección web de la carátula, `archivo:<ruta>` o `memoria:<clave>`.
     #[serde(default)]
     pub portada: Option<String>,
+    /// El amigo que la ha pedido. Va con ella a la cola y al historial, pero no a las playlists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub de: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -79,9 +79,9 @@ impl App {
                 if !self.guardado.peticiones_ajenas {
                     return;
                 }
-                let Some(c) = self.cancion_compartida(&cancion) else { return };
+                let Some(mut c) = self.cancion_compartida(&cancion) else { return };
                 let n = self.nombre_de_amigo(&de);
-                self.de_amigos.insert(c.fuente.clone(), n.clone());
+                c.de = Some(n.clone());
                 self.avisar(format!("{n} {}: {}", self.t("te pide", "requested"), c.titulo));
                 // Con la caja parada no se pone a sonar sola: espera en la cola.
                 self.guardado.cola.push(c);
@@ -97,8 +97,10 @@ impl App {
     fn cancion_compartida(&mut self, c: &Compartida) -> Option<Cancion> {
         match c.del_juego() {
             Some(id) => {
-                let i = self.datos.canciones.iter().position(|x| x.id == id && x.archivo.exists())?;
-                self.cancion_del_juego(i)
+                let i = self.datos.canciones.iter().position(|x| x.id == id)?;
+                // Si su juego la tiene y el de aquí aún no, no se dice nada.
+                let ruta = self.base.join("modelos/musica").join(format!("{id}.ogg"));
+                (ruta.exists() || self.audio_del_juego(&ruta).is_some()).then(|| self.cancion_del_juego(i))?
             }
             None => c.cancion(),
         }
@@ -107,7 +109,7 @@ impl App {
     /// Se acaba de poner una canción: a lo mejor les llega.
     pub(super) fn contar_a_los_amigos(&mut self, c: &Cancion) {
         // Las que han mandado ellos no vuelven a salir, o no se acabaría nunca.
-        if !self.amigos.compartir || !self.amigos.conectado || self.de_amigos.contains_key(&c.fuente) {
+        if !self.amigos.compartir || !self.amigos.conectado || c.de.is_some() {
             return;
         }
         let ids: Vec<String> = self.amigos.lista.iter().filter(|a| a.estado == Estado::Amigo && rand::random_bool(PROBABILIDAD)).map(|a| a.id.clone()).collect();
@@ -147,6 +149,7 @@ impl App {
                     album: "Umamusume: Pretty Derby".into(),
                     duracion: 0.0,
                     portada: Some(self.portada_juego(id)),
+                    de: None,
                 })
             }),
             None => c.cancion(),

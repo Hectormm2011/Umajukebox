@@ -261,6 +261,7 @@ fn canciones(v: &Value) -> Vec<Cancion> {
                 album: c["album"]["name"].as_str().unwrap_or_default().into(),
                 duracion: c["duration_ms"].as_f64().unwrap_or(0.0) as f32 / 1000.0,
                 portada: c["album"]["images"][0]["url"].as_str().map(Into::into),
+                de: None,
             })
         })
         .collect()

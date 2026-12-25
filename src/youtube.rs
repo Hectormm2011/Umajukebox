@@ -63,6 +63,7 @@ fn cancion(v: &Value) -> Option<Cancion> {
         album: album.unwrap_or_else(|| textos(2).concat()),
         duracion,
         portada: foto,
+        de: None,
     })
 }
 
@@ -95,6 +96,7 @@ pub fn buscar_canciones(texto: &str) -> Result<Vec<Cancion>> {
             duracion: d["lengthSeconds"].as_str().and_then(|s| s.parse().ok()).unwrap_or(0.0),
             portada: primero(d, "thumbnails").and_then(|t| t.as_array()?.last()?["url"].as_str().map(portada_grande)),
             fuente: Fuente::YouTube(id),
+            de: None,
         }]);
     }
     let mut filas = vec![];
@@ -284,6 +286,7 @@ mod pruebas {
             album: album.into(),
             duracion: 1.0,
             portada: None,
+            de: None,
         };
         let l = vec![
             c("Beyond", "Leon Bridges", "Good Thing"),

@@ -273,7 +273,7 @@ impl App {
             None => self.t("¡Pide una canción!", "Request a song!").to_owned(),
             Some(c) => match &c.fuente {
                 Fuente::Externa(app) => format!("{} {app}", self.t("Sonando en", "Now playing on")),
-                f => format!("{} {}", self.t("Petición de", "Request from"), self.de_amigos.get(f).unwrap_or(&quien)),
+                _ => format!("{} {}", self.t("Petición de", "Request from"), c.de.as_ref().unwrap_or(&quien)),
             },
         };
         texto(ui, l.p(695.0, 709.0), Align2::CENTER_CENTER, &cabecera, l.letra(35.0), BLANCO, 820.0 * l.esc);
@@ -792,7 +792,7 @@ impl App {
             }
         });
         if let Some((c, ya)) = elegida {
-            self.pedir(c, ya);
+            self.pedir(Cancion { de: None, ..c }, ya); // ahora la pide quien usa la app
         }
     }
 
@@ -1312,7 +1312,7 @@ impl App {
                     println!("ID {} | {l:?} | recibidas {} | cola {} | playlists {:?}", self.amigos.id(), self.amigos.recibidas.len(), self.guardado.cola.len(), self.guardado.playlists.iter().map(|p| (&p.nombre, p.canciones.len())).collect::<Vec<_>>());
                 }
                 "estado" => println!(
-                    "[{:.1}] {:?} | seg {:.1}/{:.1} pausada={} cargando={} anuncio={} | vol web {} | cola {} | baile {} | personaje {} llega={} | ext {:?} | aviso {:?}",
+                    "[{:.1}] {:?} | seg {:.1}/{:.1} pausada={} cargando={} anuncio={} | vol web {} | cola {} | baile {} | personaje {} llega={} | ext {:?} | aviso {:?} | id {} | de {:?}",
                     ahora - self.inicio,
                     self.a_la_vista().map(|c| (c.titulo, c.artista, c.fuente)),
                     self.tiempos().0,
@@ -1327,6 +1327,8 @@ impl App {
                     self.llega.is_some(),
                     self.externo.as_ref().map(|e| (&e.app, &e.titulo, e.sonando, e.segundo, e.portada.is_some())),
                     self.aviso.as_ref().map(|a| &a.0),
+                    self.amigos.id(),
+                    self.a_la_vista().and_then(|c| c.de),
                 ),
                 "salir" => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 otra => println!("no conozco «{otra}»"),

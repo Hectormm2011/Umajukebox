@@ -211,8 +211,6 @@ pub struct App {
     amigos: Amigos,
     /// Cambia al conectarse o desconectarse: lo que escuchaba antes se retira.
     amigos_turno: Arc<std::sync::atomic::AtomicU64>,
-    /// Quién ha mandado cada canción.
-    de_amigos: HashMap<Fuente, String>,
     escribiendo: panel_amigos::Escribiendo,
     /// El que se va a borrar si se vuelve a pulsar.
     borrar_mod: Option<PathBuf>,
@@ -404,7 +402,6 @@ impl App {
             version_a: 5.0,
             amigos: Amigos::leer(&en.join("amigos.json")),
             amigos_turno: Default::default(),
-            de_amigos: HashMap::new(),
             escribiendo: Default::default(),
             borrar_mod: None,
             escena: Arc::new(Mutex::new(Escena { motor, chibi_nuevo: None, letrero_nuevo: None, postura: None, tardado: 0.0 })),
@@ -873,6 +870,7 @@ impl App {
                 album: e.album.clone(),
                 duracion: e.duracion,
                 portada: e.portada.as_ref().map(|(k, _)| format!("memoria:{k}")),
+                de: None,
             })
         })
     }
@@ -913,12 +911,15 @@ impl App {
         self.anuncio = false;
         self.umazed_a = None;
         self.puesta_a = self.ahora();
+        let otra_vuelta = self.guardado.en_bucle && self.actual.as_ref().is_some_and(|a| a.fuente == c.fuente);
         self.cargando = !matches!(c.fuente, Fuente::Archivo(_));
         self.guardado.anotar(&c);
         self.cambiado();
         self.actual = Some(c.clone());
         self.mirar_likes(&c);
-        self.contar_a_los_amigos(&c);
+        if !otra_vuelta {
+            self.contar_a_los_amigos(&c);
+        }
         let r = match &c.fuente {
             Fuente::Archivo(p) => self.poner_archivo(p.clone()),
             Fuente::YouTube(id) => self.poner_youtube(id.clone()),
