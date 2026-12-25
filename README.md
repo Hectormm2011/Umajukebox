@@ -18,7 +18,7 @@ You need Windows 10 or 11 (64-bit) and **Umamusume: Pretty Derby from Steam** (G
 
 1. Download `Umajukebox.msi` from the [latest release](../../releases/latest) and open it. It doesn't need administrator rights.
    Windows may warn you that it doesn't know the publisher, because the installer isn't signed: **More info → Run anyway**.
-2. The first time, press **Start** and wait a few seconds.
+2. The first time, choose your language, press **Start** and wait a few seconds.
 
 Nothing from the game is included: models and songs are read from your own copy, which is never modified, so keep it installed.
 When the game updates: Menu → **Look for new content**.
