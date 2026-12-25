@@ -1,6 +1,6 @@
 //! El reproductor de YouTube Music: la web oficial en su propia ventana y su propio
 //! proceso. Recibe órdenes por la entrada estándar y avisa de lo que pasa por la salida.
-//! La ventana está oculta salvo que haga falta (avisos de cookies, iniciar sesión...).
+//! La ventana está oculta salvo que haga falta (iniciar sesión, un vídeo que no arranca...).
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -98,6 +98,14 @@ const VIGILANTE: &str = r#"(()=>{
   let puesto = null; setInterval(() => { const p = document.querySelector('#movie_player');
     if (p && p.setVolume && puesto !== id()) { puesto = id(); window.__uma.volumen(window.__uma.vol); } }, 300);
 })();"#;
+
+/// En el aviso de cookies, «Rechazar todo»: solo las necesarias, y así no hay que enseñar la ventana. El
+/// formulario de rechazar es el que lleva `set_eom` a true; el de aceptar, a false.
+const SIN_COOKIES: &str = r#"(()=>{
+  const U = window.__uma, f = [...document.forms].find(f => f.querySelector('input[name=set_eom][value=true]'));
+  const b = f && f.querySelector('button, input[type=submit]');
+  if (b && U && !U.rechazado) { U.rechazado = true; b.click(); }
+})()"#;
 
 enum Interno {
     Orden(Orden),
@@ -202,6 +210,11 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
                 Orden::Salir => *control = ControlFlow::Exit,
             },
             Event::UserEvent(Interno::Pagina(p)) => {
+                let cookies = p.host.starts_with("consent.");
+                // Con la ventana a la vista, que elija la persona.
+                if cookies && !ventana.is_visible() {
+                    ejecutar(SIN_COOKIES);
+                }
                 let Some((id, desde)) = &pedida else { return };
                 let en_su_sitio = p.host == "music.youtube.com" && p.id.as_deref() == Some(id);
                 if en_su_sitio && p.fin {
@@ -221,12 +234,12 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
                     }
                     avisar(&Aviso::Estado { id: id.clone(), segundo: p.t, duracion: p.d, pausa: p.pausa, anuncio: p.anuncio, volumen: p.vol });
                 }
-                // Aviso de cookies, inicio de sesión o vídeo que no arranca: que lo vea la persona.
+                // Inicio de sesión, vídeo que no arranca o cookies que no se dejan rechazar: que lo vea la persona.
                 let parado = p.pausa && p.t < 0.1 && !quiere_pausa && !terminada && desde.elapsed() > Duration::from_secs(12);
                 // A veces esas páginas pasan solas: solo se enseña la ventana si se quedan.
-                let puerta = p.host.starts_with("consent.") || p.host.starts_with("accounts.");
+                let puerta = cookies || p.host.starts_with("accounts.");
                 en_puerta = if puerta { en_puerta.or(Some(Instant::now())) } else { None };
-                let espera = en_puerta.is_some_and(|t| t.elapsed() > Duration::from_millis(1500));
+                let espera = en_puerta.is_some_and(|t| t.elapsed() > Duration::from_millis(if cookies { 8000 } else { 1500 }));
                 if !avisado && (parado && !puerta || espera) {
                     avisado = true;
                     eprintln!("YouTube Music pide atención en {} (segundo {})", p.host, p.t);

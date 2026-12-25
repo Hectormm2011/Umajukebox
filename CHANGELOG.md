@@ -2,6 +2,14 @@
 
 Every version, with its installer, is in [Releases](../../releases). / Todas, con su instalador, están en [Releases](../../releases).
 
+## 1.2.1
+
+- YouTube Music no longer opens its window to ask about cookies: the optional ones are rejected for you.
+
+<!-- -->
+
+- YouTube Music ya no abre su ventana para preguntar por las cookies: las opcionales se rechazan solas.
+
 ## 1.2.0
 
 - Mods can be added from `.7z`, `.rar` and folders, not just `.zip`.

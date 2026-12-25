@@ -101,8 +101,8 @@ Para conectar Spotify Premium:
 2. En **Redirect URI** pon `http://127.0.0.1:8898/callback` y marca **Web API**.
 3. Copia el **Client ID** en la app: Pedir canción → Spotify → Conectar.
 
-La primera vez que pidas algo de YouTube Music se abre su ventana con el aviso de cookies. Elige lo que quieras y la canción empieza; luego
-se puede cerrar. Ese navegador solo está abierto mientras hace falta.
+YouTube Music suena en un navegador oculto, que solo está abierto mientras hace falta. La primera vez pregunta por las cookies: la app
+rechaza las opcionales por ti. Si prefieres elegir tú, abre su ventana desde la app antes de pedir la primera canción.
 
 ## Atajos
 
