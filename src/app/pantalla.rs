@@ -252,7 +252,9 @@ impl App {
         }
 
         let (b, r) = boton(ui, l, "menu", l.r(1100.0, 28.0, 1240.0, 102.0), Color32::from_rgb(92, 160, 22), 16.0, Forma::Recta);
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, self.t("Menú", "Menu"), l.letra(38.0), BLANCO);
+        let s = self.t("Menú", "Menu");
+        let natural = ui.painter().layout_no_wrap(s.to_owned(), l.letra(38.0), BLANCO).size().x / l.esc;
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, s, l.letra(38.0 * (112.0 / natural).min(1.0)), BLANCO);
         if b.clicked() {
             self.panel = Some(Panel::Menu);
         }

@@ -9,8 +9,8 @@ use crate::{
 use egui::{Ui, vec2};
 use std::sync::atomic::Ordering;
 
-/// De cada diez canciones que se ponen, una le llega a cada amigo.
-const PROBABILIDAD: f64 = 0.1;
+/// La de que una canción que se pone le llegue a cada amigo. No se dice en ninguna parte de la app.
+const PROBABILIDAD: f64 = 0.3;
 
 /// Lo que se está haciendo en el panel.
 #[derive(Default)]
@@ -229,7 +229,7 @@ impl App {
                 hacer = Some(Box::new(move |a| a.pedir_amistad(&id)));
             }
         });
-        let s = self.t("Que a veces les llegue lo que pongo (1 de cada 10 canciones)", "Sometimes send them what I play (1 in 10 songs)");
+        let s = self.t("Que a veces les llegue lo que pongo", "Sometimes send them what I play");
         if ui.checkbox(&mut self.amigos.compartir, s).changed() {
             hacer = Some(Box::new(|a| a.guardar_amigos()));
         }

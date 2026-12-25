@@ -360,7 +360,9 @@ impl App {
                 Pestana::Locales => Some(self.t("Carpeta…", "Folder…")),
                 _ => Some(self.t("Buscar", "Search")),
             };
-            let ancho = ui.available_width() - if en_boton.is_some() { 226.0 * l.esc } else { 8.0 * l.esc };
+            // Lo que pida el botón, que en cada idioma mide una cosa.
+            let del_boton = en_boton.map(|b| (ui.painter().layout_no_wrap(b.to_owned(), l.letra(34.0), BLANCO).size().x + 52.0 * l.esc).max(202.0 * l.esc) + 24.0 * l.esc);
+            let ancho = ui.available_width() - del_boton.unwrap_or(8.0 * l.esc);
             let caja = egui::TextEdit::singleline(&mut s).hint_text(egui::RichText::new(pista).color(Color32::from_rgb(178, 168, 164))).desired_width(ancho).margin(vec2(18.0, 12.0) * l.esc);
             let r = ui.add(caja);
             if std::mem::take(&mut self.enfocar) {

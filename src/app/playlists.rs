@@ -213,7 +213,7 @@ impl App {
         let mut s = self.textos.remove(&Pestana::Playlists).unwrap_or_default();
         let mut ir = false;
         ui.horizontal(|ui| {
-            let pista = self.t("Pega el enlace de una playlist, o un nombre para una nueva", "Paste a playlist link, or type a name for a new one");
+            let pista = self.t("Enlace de playlist, o un nombre nuevo", "Playlist link, or a new name");
             let caja = egui::TextEdit::singleline(&mut s)
                 .hint_text(egui::RichText::new(pista).color(Color32::from_rgb(178, 168, 164)))
                 .desired_width(ui.available_width() - 200.0 * l.esc)

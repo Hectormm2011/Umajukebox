@@ -81,7 +81,7 @@ los modelos propios no cambian de cara ni mueven la ropa. Si un comprimido tiene
 
 ## Amigos
 
-Menú → **Amigos**: crea tu ID, pásaselo a tu amigo y añade el suyo. Podéis mandaros playlists, y una de cada diez canciones que ponga uno le
+Menú → **Amigos**: crea tu ID, pásaselo a tu amigo y añade el suyo. Podéis mandaros playlists, y a veces lo que ponga uno le
 llega al otro si tiene encendidas las **Peticiones de las demás**. Los mensajes pasan por [ntfy.sh](https://ntfy.sh) cifrados de extremo a
 extremo, y llegan si el otro abre la app en las 12 horas siguientes. Los archivos de tu PC no se envían.
 

@@ -31,6 +31,8 @@ pub(super) struct DeLaCancion {
     con_romaji: bool,
     /// Por dónde va el desplazamiento, en versos y con decimales.
     va: f32,
+    /// Dónde empiezan los botones: hasta ahí puede llegar el aviso de su izquierda.
+    botones: f32,
 }
 
 impl App {
@@ -191,6 +193,7 @@ impl App {
                 self.cambiado();
             }
         }
+        self.letra.botones = x;
     }
 
     pub(super) fn dibujar_letra(&mut self, ui: &mut Ui, l: &Lienzo) {
@@ -200,6 +203,13 @@ impl App {
         let nota = |ui: &mut Ui, s: &str| {
             let g = ui.painter().layout(s.to_owned(), l.letra(34.0), GRIS, zona.width() * 0.8);
             ui.painter().galley(pos2(zona.center().x - g.size().x / 2.0, zona.top() + 110.0 * l.esc), g, GRIS);
+        };
+        // A la izquierda de los botones, en los renglones que haga falta.
+        let botones = self.letra.botones;
+        let aviso = |ui: &Ui, s: &str| {
+            let hacer = |talla: f32| ui.painter().layout(s.to_owned(), l.letra(talla), GRIS, (botones - 286.0) * l.esc);
+            let g = [21.0, 19.0].into_iter().map(hacer).find(|g| g.size().y < 62.0 * l.esc).unwrap_or_else(|| hacer(17.0));
+            ui.painter().galley(l.p(286.0, 771.0) - vec2(0.0, g.size().y / 2.0), g, GRIS);
         };
         let letra = match &self.letra.estado {
             Estado::Lista(x) => x,
@@ -211,12 +221,9 @@ impl App {
             Estado::Nada => return nota(ui, self.t("Aquí sale la letra de lo que suene", "The lyrics of the current song appear here")),
         };
         if letra.con_tiempos && letra.de_la_completa && letra.anclas.is_empty() {
-            let s = self.t("Es la letra de la versión completa: si no va con la canción, pulsa el verso que se está cantando", "These lyrics are from the full version: if they drift, click the line being sung");
-            let g = ui.painter().layout(s.to_owned(), l.letra(21.0), GRIS, 440.0 * l.esc);
-            ui.painter().galley(l.p(286.0, 744.0), g, GRIS);
+            aviso(ui, self.t("Letra de la versión completa: si no va con la canción, pulsa el verso que suena", "Lyrics from the full version: if they drift, click the line being sung"));
         } else if !letra.con_tiempos {
-            let s = self.t("Letra sin tiempos: muévela con la rueda", "Untimed lyrics: use the wheel to scroll");
-            ui.painter().text(l.p(286.0, 771.0), egui::Align2::LEFT_CENTER, s, l.letra(21.0), GRIS);
+            aviso(ui, self.t("Letra sin tiempos: muévela con la rueda", "Untimed lyrics: use the wheel to scroll"));
         }
 
         let n = letra.versos.len();

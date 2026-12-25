@@ -52,6 +52,11 @@ pub fn sin_radicales(s: &str) -> String {
     s.chars().map(|c| if matches!(c, '\u{2f00}'..='\u{2fd5}') { RADICALES.chars().nth(c as usize - 0x2f00).unwrap() } else { c }).collect()
 }
 
+/// Kanji que el diccionario solo trae dentro de palabras y en las letras salen solos: «爆アゲ».
+const SUELTOS: [(char, &str); 10] = [
+    ('爆', "バク"), ('撃', "ゲキ"), ('突', "トツ"), ('推', "オシ"), ('笑', "ワライ"), ('麗', "レイ"), ('暴', "ボウ"), ('咲', "サキ"), ('燃', "モエ"), ('恵', "メグミ"),
+];
+
 fn a_katakana(s: &str) -> String {
     s.chars().map(|c| if matches!(c, 'ぁ'..='ゖ') { char::from_u32(c as u32 + 96).unwrap() } else { c }).collect()
 }
@@ -143,7 +148,7 @@ impl Diccionario {
             // Por si no está: el katakana seguido es una palabra; lo demás, letra a letra.
             let n = if es_kata(c[i]) { c[i..].iter().take_while(|x| es_kata(**x)).count() } else { 1 };
             let (total, antes) = mejor(NOMBRE);
-            let kana = a_katakana(&c[i..i + n].iter().collect::<String>());
+            let kana = SUELTOS.iter().find(|x| x.0 == c[i]).map_or_else(|| a_katakana(&c[i..i + n].iter().collect::<String>()), |x| x.1.into());
             let trozo = Trozo { kana, union: Union::Suelta };
             nuevos.push((i + n, Nodo { der: NOMBRE, total: total + if es_kata(c[i]) { 9500 } else { 13000 }, antes, desde: i, trozo }));
             for (j, n) in nuevos {
@@ -177,7 +182,8 @@ impl Diccionario {
             } else if japones(c) {
                 let n = resto.find(|c| !japones(c)).unwrap_or(resto.len());
                 for t in self.partir(&resto[..n]) {
-                    let sigue = palabras.last().is_some_and(|p| p.ends_with('ッ'));
+                    // Ni una vocal pequeña ni una raya empiezan palabra: «ふぉー» puede venir partido.
+                    let sigue = palabras.last().is_some_and(|p| p.ends_with('ッ')) || t.kana.starts_with(['ァ', 'ィ', 'ゥ', 'ェ', 'ォ', 'ャ', 'ュ', 'ョ', 'ー']);
                     match palabras.last_mut() {
                         Some(p) if pegar || (t.union == Union::Detras || sigue) && p.ends_with(es_kata) => p.push_str(&t.kana),
                         _ => palabras.push(t.kana),
@@ -262,7 +268,7 @@ fn latinas(s: &str) -> String {
                 ('ミ', 'ャ') => "mya", ('ミ', 'ュ') => "myu", ('ミ', 'ョ') => "myo",
                 ('リ', 'ャ') => "rya", ('リ', 'ュ') => "ryu", ('リ', 'ョ') => "ryo",
                 ('フ', 'ァ') => "fa", ('フ', 'ィ') => "fi", ('フ', 'ェ') => "fe", ('フ', 'ォ') => "fo",
-                ('ウ', 'ィ') => "wi", ('ウ', 'ェ') => "we", ('ウ', 'ォ') => "wo",
+                ('イ', 'ェ') => "ye", ('ウ', 'ィ') => "wi", ('ウ', 'ェ') => "we", ('ウ', 'ォ') => "wo",
                 ('ヴ', 'ァ') => "va", ('ヴ', 'ィ') => "vi", ('ヴ', 'ェ') => "ve", ('ヴ', 'ォ') => "vo",
                 ('テ', 'ィ') => "ti", ('デ', 'ィ') => "di", ('ト', 'ゥ') => "tu", ('ド', 'ゥ') => "du", ('デ', 'ュ') => "dyu",
                 ('ツ', 'ァ') => "tsa", ('ツ', 'ェ') => "tse", ('ツ', 'ォ') => "tso",
@@ -330,6 +336,9 @@ mod pruebas {
             ("今夜、パーティー", "kon'ya, paatii"),
             ("Let's go 未来へ", "Let's go mirai e"),
             ("(もっと)ずっと", "(motto) zutto"),
+            ("自己肯定感爆アゲ", "jiko kouteikan baku age"),
+            ("すりーふぉー", "surii foo"),
+            ("(いぇい)", "(ye i)"),
             ("Only latin", "Only latin"),
         ] {
             assert_eq!(d.romaji(a), b, "{a}");
