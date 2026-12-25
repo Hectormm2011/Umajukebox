@@ -15,6 +15,8 @@ pub fn en_japones(ingles: &'static str) -> &'static str {
         "Request a song!" => "曲をリクエストしよう！",
         "Now playing on" => "再生中：",
         "Request from" => "リクエスト：",
+        "Skip ad" => "広告をスキップ",
+        "Opens YouTube Music's window so you can press Skip. It hides itself afterwards" => "YouTube Musicの画面を開きます。「スキップ」を押すと、あとは自動で隠れます",
         "YouTube ad" => "YouTubeの広告",
         "Time" => "回",
         "Time(s)" => "回",

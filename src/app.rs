@@ -265,6 +265,8 @@ pub struct App {
     pausada: bool,
     cargando: bool,
     anuncio: bool,
+    /// El anuncio ya tiene puesto su botón de saltar.
+    saltable: bool,
     /// La que ya se ha llevado su Umazed! desde que empezó a sonar.
     umazed_a: Option<(Fuente, String)>,
     /// Cuándo se puso la que suena.
@@ -442,6 +444,7 @@ impl App {
             pausada: false,
             cargando: false,
             anuncio: false,
+            saltable: false,
             umazed_a: None,
             puesta_a: 0.0,
             yt_util: 0.0,
@@ -908,7 +911,7 @@ impl App {
         self.segundo = 0.0;
         self.duracion = c.duracion;
         self.pausada = false;
-        self.anuncio = false;
+        (self.anuncio, self.saltable) = (false, false);
         self.umazed_a = None;
         self.puesta_a = self.ahora();
         let otra_vuelta = self.guardado.en_bucle && self.actual.as_ref().is_some_and(|a| a.fuente == c.fuente);
@@ -1272,9 +1275,9 @@ impl App {
         while let Ok(a) = self.yt_avisos.1.try_recv() {
             let suya = |x: &str| matches!(self.actual.as_ref().map(|c| &c.fuente), Some(Fuente::YouTube(id)) if id == x);
             match a {
-                Aviso::Estado { id, segundo, duracion, pausa, anuncio, volumen } if suya(&id) => {
+                Aviso::Estado { id, segundo, duracion, pausa, anuncio, saltable, volumen } if suya(&id) => {
                     self.yt_volumen = volumen;
-                    self.anuncio = anuncio;
+                    (self.anuncio, self.saltable) = (anuncio, saltable);
                     if anuncio {
                         self.cargando = false;
                     } else {

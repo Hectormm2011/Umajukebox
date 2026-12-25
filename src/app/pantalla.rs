@@ -286,6 +286,7 @@ impl App {
             self.bocadillo(ui, l);
         }
         self.baile(ui, l);
+        self.cartel_de_anuncio(ui, l);
 
         // Barra negra: pulgares, cuántos lleva y el historial.
         // "Umazing!" hasta que se pulsa; una vez por canción.
@@ -308,6 +309,24 @@ impl App {
         }
     }
 
+    /// Durante un anuncio de YouTube. Al pulsarlo sale la ventana de YouTube Music, que es donde se salta.
+    fn cartel_de_anuncio(&mut self, ui: &mut Ui, l: &Lienzo) {
+        if !self.anuncio || self.yt.is_none() {
+            return;
+        }
+        let r = l.r(485.0, 1106.0, 905.0, 1172.0);
+        let b = ui.interact(r, ui.scope_id().with("anuncio"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let (s, fondo) = if self.saltable { (self.t("Saltar anuncio", "Skip ad"), VERDE) } else { (self.t("Anuncio de YouTube", "YouTube ad"), Color32::from_black_alpha(190)) };
+        ui.painter().rect_filled(r, 0.0, fondo);
+        texto(ui, r.center(), Align2::CENTER_CENTER, s, l.letra(if self.saltable { 38.0 } else { 32.0 }), BLANCO, r.width() * 0.92);
+        let ayuda = self.t("Abre la ventana de YouTube Music para que pulses «Saltar». Luego se esconde sola", "Opens YouTube Music's window so you can press Skip. It hides itself afterwards");
+        if b.on_hover_text(ayuda).clicked()
+            && let Some(y) = &mut self.yt
+        {
+            let _ = y.mandar(&Orden::VerAnuncio);
+        }
+    }
+
     /// Carátula, título y artista.
     fn portada_y_titulo(&mut self, ui: &mut Ui, l: &Lienzo, vista: Option<&Cancion>) {
         let p = ui.painter().clone();
@@ -317,11 +336,6 @@ impl App {
         if self.cargando {
             p.rect_filled(cuadro, l.radio(6.0), Color32::from_black_alpha(110));
             egui::Spinner::new().color(BLANCO).paint_at(ui, Rect::from_center_size(cuadro.center(), vec2(80.0, 80.0) * l.esc));
-        }
-        if self.anuncio {
-            let r = l.r(485.0, 1112.0, 905.0, 1172.0);
-            p.rect_filled(r, 0.0, Color32::from_black_alpha(190));
-            texto(ui, r.center(), Align2::CENTER_CENTER, self.t("Anuncio de YouTube", "YouTube ad"), l.letra(32.0), BLANCO, r.width());
         }
         if let Some(c) = vista {
             texto(ui, l.p(842.0, 1202.0), Align2::CENTER_CENTER, &c.titulo, l.letra(38.0), MARRON, 526.0 * l.esc);

@@ -2,10 +2,19 @@
 
 Every version, with its installer, is in [Releases](../../releases). / Todas, con su instalador, están en [Releases](../../releases).
 
+## 1.2.3
+
+- A **Skip ad** button shows up when a YouTube ad can be skipped: it opens YouTube Music's window so you can press Skip, and the window
+  hides itself afterwards. 1.2.2 tried to do it on its own, but it didn't work.
+
+<!-- -->
+
+- Cuando un anuncio de YouTube se puede saltar sale el botón **Saltar anuncio**: abre la ventana de YouTube Music para que pulses «Saltar», y
+  luego la ventana se esconde sola. La 1.2.2 intentaba hacerlo por su cuenta, pero no funcionaba.
+
 ## 1.2.2
 
 - The app asks for your language the first time you open it.
-- YouTube ads are skipped as soon as YouTube allows it.
 - A friend's song keeps showing "Request from" and their name after closing the app, and no longer does when you request that song yourself.
 - Game songs from friends also arrive if only your other version of the game (Japanese or global) has them.
 - A looped song is sent to friends only once.
@@ -14,7 +23,6 @@ Every version, with its installer, is in [Releases](../../releases). / Todas, co
 <!-- -->
 
 - La primera vez que se abre, la app pregunta el idioma.
-- Los anuncios de YouTube se saltan en cuanto YouTube lo permite.
 - En la canción de un amigo se sigue leyendo «Petición de» y su nombre tras cerrar la app, y ya no cuando esa misma canción la pides tú.
 - Las canciones del juego que mandan los amigos llegan también si solo las tiene tu otra versión del juego (japonesa o global).
 - Una canción en bucle se manda a los amigos una sola vez.

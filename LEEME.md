@@ -89,7 +89,7 @@ extremo, y llegan si el otro abre la app en las 12 horas siguientes. Los archivo
 
 | Servicio | Buscar y elegir | Pausar y saltar | Qué hace falta |
 |---|---|---|---|
-| YouTube Music | Sí, y pegar enlaces | Sí | Nada. Sin Premium salen anuncios; los que se pueden saltar se saltan solos |
+| YouTube Music | Sí, y pegar enlaces | Sí | Nada. Sin Premium salen anuncios: si se puede, sale el botón **Saltar anuncio** |
 | Spotify Premium | Sí, y ver tus listas | Sí | Tu propio Client ID (gratis, abajo) |
 | Spotify gratis | No: Spotify no lo permite | Sí | Tener Spotify sonando |
 | Archivos del PC | Sí: mp3, flac, ogg, wav, m4a, aac | Sí | Elegir la carpeta |

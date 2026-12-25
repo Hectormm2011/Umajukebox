@@ -24,12 +24,14 @@ pub enum Orden {
     Ir(f32),
     Volumen(f32),
     Mostrar(bool),
+    /// Enseña la ventana hasta que acabe el anuncio, para que la persona pulse «Saltar».
+    VerAnuncio,
     Salir,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Aviso {
-    Estado { id: String, segundo: f32, duracion: f32, pausa: bool, anuncio: bool, volumen: f32 },
+    Estado { id: String, segundo: f32, duracion: f32, pausa: bool, anuncio: bool, saltable: bool, volumen: f32 },
     Terminada(String),
     /// La web pide algo a la persona: se ha enseñado la ventana.
     NecesitaAtencion,
@@ -46,6 +48,7 @@ struct Pagina {
     d: f32,
     pausa: bool,
     anuncio: bool,
+    saltable: bool,
     fin: bool,
     /// La que la web ha intentado poner por su cuenta.
     #[serde(default)]
@@ -62,14 +65,11 @@ const VIGILANTE: &str = r#"(()=>{
   const U = window.__uma, rep = () => document.querySelector('#movie_player');
   const id = () => new URLSearchParams(location.search).get('v');
   const anuncio = () => !!document.querySelector('.ad-showing');
-  // El botón de «Saltar» de los anuncios que lo tienen, en cuanto se puede pulsar. Los demás se esperan.
-  const saltar = () => { if (!anuncio()) return;
-    const b = [...document.querySelectorAll('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button')].find(b => b.offsetParent && !b.disabled);
-    if (b) b.click(); };
-  setInterval(saltar, 250);
+  // Si ya se puede pulsar «Saltar». Solo se mira: lo pulsa la persona, en esta ventana.
+  const saltable = () => anuncio() && [...document.querySelectorAll('.ytp-skip-ad-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button')].some(b => b.offsetParent && !b.disabled);
   const contar = fin => { const v = document.querySelector('video'); window.ipc.postMessage(JSON.stringify({
     host: location.host, id: U.mia || id(), t: v ? v.currentTime : 0, d: v && isFinite(v.duration) ? v.duration : 0,
-    pausa: v ? v.paused : true, anuncio: anuncio(), fin, salto: U.salto,
+    pausa: v ? v.paused : true, anuncio: anuncio(), saltable: saltable(), fin, salto: U.salto,
     vol: (p => p && p.getVolume ? (p.isMuted() ? 0 : p.getVolume()) : -1)(rep()) })); };
   // Al acabar, la web pasaría sola a otra canción: aquí manda la cola de la caja.
   // `mia` es la que pidió la caja; `suena`, cómo la llama el reproductor (a veces con otro id).
@@ -166,11 +166,15 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
     let mut en_puerta: Option<Instant> = None;
     let mut quiere_pausa = false;
     let mut terminada = false;
+    // La ventana se ha abierto por un anuncio, y desde cuándo no hay ninguno: a veces van dos seguidos.
+    let mut por_anuncio = false;
+    let mut sin_anuncio: Option<Instant> = None;
     bucle.run(move |evento, _, control| {
         *control = ControlFlow::Wait;
         let ejecutar = |js: &str| drop(web.evaluate_script(js));
         match evento {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                por_anuncio = false;
                 ventana.set_visible(false);
                 avisar(&Aviso::Visible(false));
             }
@@ -203,7 +207,17 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
                     volumen = v;
                     ejecutar(&format!("window.__uma&&window.__uma.volumen({v})"));
                 }
+                Orden::VerAnuncio => {
+                    // Si ya la había abierto la persona, luego no se le cierra.
+                    por_anuncio |= !ventana.is_visible();
+                    sin_anuncio = None;
+                    ventana.set_visible(true);
+                    ventana.set_minimized(false);
+                    ventana.set_focus();
+                    avisar(&Aviso::Visible(true));
+                }
                 Orden::Mostrar(si) => {
+                    por_anuncio = false;
                     ventana.set_visible(si);
                     let _ = web.set_memory_usage_level(if si { MemoryUsageLevel::Normal } else { MemoryUsageLevel::Low });
                     if si {
@@ -215,6 +229,12 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
                 Orden::Salir => *control = ControlFlow::Exit,
             },
             Event::UserEvent(Interno::Pagina(p)) => {
+                sin_anuncio = if p.anuncio { None } else { sin_anuncio.or(Some(Instant::now())) };
+                if por_anuncio && sin_anuncio.is_some_and(|t| t.elapsed() > Duration::from_millis(1200)) {
+                    por_anuncio = false;
+                    ventana.set_visible(false);
+                    avisar(&Aviso::Visible(false));
+                }
                 let cookies = p.host.starts_with("consent.");
                 // Con la ventana a la vista, que elija la persona.
                 if cookies && !ventana.is_visible() {
@@ -237,7 +257,7 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
                     } else if p.vol >= 0.0 {
                         volumen_puesto = true;
                     }
-                    avisar(&Aviso::Estado { id: id.clone(), segundo: p.t, duracion: p.d, pausa: p.pausa, anuncio: p.anuncio, volumen: p.vol });
+                    avisar(&Aviso::Estado { id: id.clone(), segundo: p.t, duracion: p.d, pausa: p.pausa, anuncio: p.anuncio, saltable: p.saltable, volumen: p.vol });
                 }
                 // Inicio de sesión, vídeo que no arranca o cookies que no se dejan rechazar: que lo vea la persona.
                 let parado = p.pausa && p.t < 0.1 && !quiere_pausa && !terminada && desde.elapsed() > Duration::from_secs(12);
