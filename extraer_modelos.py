@@ -42,7 +42,6 @@ from UnityPy.helpers.MeshHelper import MeshHandler
 
 from hca import decodificar_hca
 
-# --- Claves del juego (las mismas que publica el proyecto UmaViewer) ---------
 CLAVE_BASE = bytes.fromhex("F170CEA4DFCEA3E1A5D8C70BD1")
 CLAVES_INDICE = {
     "jp": bytes.fromhex("6D5B65336336632554712D73505363386D34377B356370233734532973433633"),
@@ -50,7 +49,7 @@ CLAVES_INDICE = {
 }
 CLAVE_ASSETS = bytes.fromhex("532B4631E4A7B9473E7CFB")
 CLAVE_AUDIO = 75923756697503
-INICIO_CIFRADO = 256  # los primeros 256 bytes de cada asset van sin cifrar
+INICIO_CIFRADO = 256
 
 TIPOS = {
     "personajes": r"3d/chara/(body|head|tail|attach|common)/",
@@ -58,28 +57,21 @@ TIPOS = {
     "props": r"3d/chara/(prop|toonprop|richprop)/",
     "escenarios": r"(sourceresources/)?3d/(env|cutt)/",
     "efectos": r"(sourceresources/)?3d/effect/",
-    "bailes": None,  # chibis montados con los bailes de la caja de música; ver tareas_de_bailes
-    "jukebox": None,  # lo que usa la app Umajukebox: chibis de uniforme, la caja 3D y sus datos
-    "musica": None,  # las canciones de la caja en .ogg (la app las lee del juego); ver extraer_musica
+    "bailes": None,
+    "jukebox": None,
+    "musica": None,
 }
-# "jukebox" y "musica" se piden aparte: son para la app
 TIPOS_POR_DEFECTO = ["personajes", "chibis", "bailes", "props", "escenarios"]
 
-ESCENARIO = re.compile(r"(?:sourceresources/)?3d/env/(\w+/\w+)/")  # p. ej. race/race10001
+ESCENARIO = re.compile(r"(?:sourceresources/)?3d/env/(\w+/\w+)/")
 
 Asset = collections.namedtuple("Asset", "nombre hash clave")
 
-
-# =============================================================================
-#  Localizar el juego y leer su índice
-# =============================================================================
 def carpeta_persistent(ruta: Path) -> Path | None:
-    """Acepta la carpeta del juego, la *_Data o la Persistent."""
     candidatas = [ruta, ruta / "Persistent"]
     if ruta.is_dir():
         candidatas += [d / "Persistent" for d in ruta.glob("*_Data")]
     return next((c for c in candidatas if (c / "meta").is_file() and (c / "dat").is_dir()), None)
-
 
 def buscar_juegos() -> list[Path]:
     raices = [Path(r"C:\Program Files (x86)\Steam")]
@@ -104,9 +96,7 @@ def buscar_juegos() -> list[Path]:
                 juegos.append(p)
     return juegos
 
-
 def abrir_indice(persistent: Path):
-    """Devuelve (region, conexión) probando la clave de cada región."""
     uri = "file:" + urllib.parse.quote((persistent / "meta").as_posix()) + "?immutable=1"
     for region, clave in CLAVES_INDICE.items():
         final = bytes(b ^ CLAVE_BASE[i % len(CLAVE_BASE)] for i, b in enumerate(clave))
@@ -121,7 +111,6 @@ def abrir_indice(persistent: Path):
     raise SystemExit(f"No he podido leer el índice {persistent / 'meta'}: "
                      "puede que una actualización del juego haya cambiado la clave.")
 
-
 def leer_indice(con) -> tuple[dict, dict]:
     assets, deps = {}, {}
     for n, h, e, d in con.execute("select n,h,e,d from a where n like '3d/%' "
@@ -131,9 +120,7 @@ def leer_indice(con) -> tuple[dict, dict]:
             deps[n] = d.split(";")
     return assets, deps
 
-
 def nombres_personajes(persistent: Path) -> dict[str, str]:
-    """id de personaje -> nombre, si master.mdb se puede leer (es opcional)."""
     mdb = persistent / "master" / "master.mdb"
     try:
         con = sqlite3.connect("file:" + urllib.parse.quote(mdb.as_posix()) + "?mode=ro&immutable=1", uri=True)
@@ -143,17 +130,12 @@ def nombres_personajes(persistent: Path) -> dict[str, str]:
         return {}
     return {str(i): re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", t).strip(" .") for i, t in filas}
 
-
-# =============================================================================
-#  Leer assets
-# =============================================================================
 def leer_asset(persistent: str, a: Asset) -> bytes | None:
     if a.nombre in (mods := _ctx.get("mods", {})):
         if datos := leer_mod(mods[a.nombre], a):
             return datos
-        del mods[a.nombre]  # está roto: mejor el del juego que nada
+        del mods[a.nombre]
     return leer_original(persistent, a)
-
 
 def leer_original(persistent: str, a: Asset) -> bytes | None:
     try:
@@ -161,44 +143,34 @@ def leer_original(persistent: str, a: Asset) -> bytes | None:
     except FileNotFoundError:
         return None
 
-
 def leer_mod(ruta: Path, a: Asset | None) -> bytes | None:
-    """Un archivo del juego modificado, que puede venir sin cifrar o cifrado como el original."""
     datos = Path(ruta).read_bytes()
     for clave in (0, a.clave if a else 0):
         x = descifrar(np.frombuffer(datos, np.uint8).copy(), clave)
         try:
             if UnityPy.load(x).assets:
                 return x
-        except Exception:  # descifrado con lo que no es, puede fallar de cualquier manera
+        except Exception:
             pass
     return None
 
-
 def esta_entero(ruta: str) -> bool:
-    """Si mide lo que dice su cabecera: la firma, la versión, dos textos y el tamaño."""
     with open(ruta, "rb") as f:
         cabeza = f.read(128)
     partes = cabeza[12:].split(b"\0", 2)
     return len(partes) == 3 and len(partes[2]) >= 8 and int.from_bytes(partes[2][:8], "big") <= os.path.getsize(ruta)
 
-
 def identificar_mods(lista: list, assets: dict[str, Asset]) -> list[str | None]:
-    """Qué archivo del juego sustituye cada uno de un mod, dados como (dónde está, ruta dentro del mod). Cada
-    cargador los nombra a su manera: con el código del juego, con la ruta entera, con el final de la ruta o de
-    cualquier forma. En ese último caso se mira lo que llevan apuntado dentro."""
     codigos, finales = {}, collections.defaultdict(list)
     for a in assets.values():
         codigos[a.hash.lower()] = a
         finales[a.nombre.rsplit("/", 1)[-1]].append(a)
 
     def por_ruta(ruta: str) -> list[Asset]:
-        """Los que pueden ser según cómo se llama."""
         partes = ruta.lower().replace("\\", "/").split("/")
         for final in dict.fromkeys((partes[-1], partes[-1].split(".")[0])):
             if final in codigos:
                 return [codigos[final]]
-            # Delante de la ruta del juego puede haber cualquier carpeta: la del mod, «assets», «PC-s»…
             for i in range(len(partes)):
                 if a := assets.get("/".join((*partes[i:-1], final))):
                     return [a]
@@ -223,10 +195,9 @@ def identificar_mods(lista: list, assets: dict[str, Asset]) -> list[str | None]:
                 r.append(None)
             else:
                 r.append(candidatos[0].nombre if len(candidatos) == 1 else por_dentro(Path(en), candidatos))
-        except Exception:  # un archivo raro no estropea los demás
+        except Exception:
             r.append(None)
     return r
-
 
 def descifrar(datos: np.ndarray, clave: int) -> bytes:
     if clave and len(datos) > INICIO_CIFRADO:
@@ -236,9 +207,7 @@ def descifrar(datos: np.ndarray, clave: int) -> bytes:
         datos[INICIO_CIFRADO:] ^= np.resize(np.roll(toda, -(INICIO_CIFRADO % len(toda))), n)
     return datos.tobytes()
 
-
 class Paquete:
-    """Un prefab y sus dependencias, con las referencias entre archivos resueltas."""
 
     def __init__(self, persistent: str, assets: list[Asset]):
         self.archivos, self.faltan = {}, []
@@ -254,7 +223,6 @@ class Paquete:
                 if self.principal is None:
                     self.principal = f
             if a.nombre in (mods := _ctx.get("mods", {})):
-                # Los demás lo buscan con el nombre interno del original, que el del mod puede no tener.
                 uno = next(iter(UnityPy.load(datos).assets), None)
                 original = leer_original(persistent, a)
                 for f in UnityPy.load(original).assets if original and uno else ():
@@ -263,7 +231,6 @@ class Paquete:
                     self._originales[suyo.name] = f
 
     def seguir(self, origen, pptr):
-        """Objeto leído al que apunta un PPtr, o None. `origen` es su SerializedFile."""
         if not pptr or not pptr.m_PathID:
             return None
         f = origen
@@ -279,8 +246,6 @@ class Paquete:
         return self._leidos[clave]
 
     def _el_mismo(self, f, ident: int):
-        """Un mod vuelto a montar con Unity numera sus objetos de otra manera: vale el que sea de la misma
-        clase y se llame igual, o el único que haya de ella."""
         original = self._originales.get(f.name)
         if not original or ident not in original.objects:
             return None
@@ -289,9 +254,7 @@ class Paquete:
         iguales = [o for o in f.objects.values() if o.type == buscado.type]
         return next((o for o in iguales if nombre and getattr(o.read(), "m_Name", "") == nombre), iguales[0] if len(iguales) == 1 else None)
 
-
 def imagen_de(tex) -> Image.Image:
-    """La de la textura, o la que traiga un mod para ella."""
     if suya := _ctx.get("imagenes", {}).get(tex.m_Name.lower()):
         try:
             return Image.open(suya).convert("RGBA")
@@ -299,14 +262,9 @@ def imagen_de(tex) -> Image.Image:
             pass
     return tex.image
 
-
 def archivo_de(obj):
     return obj.object_reader.assets_file
 
-
-# =============================================================================
-#  Escritura de GLB.  Unity es zurdo y glTF diestro: se invierte el eje X.
-# =============================================================================
 class Glb:
     def __init__(self):
         self.bin = bytearray()
@@ -351,9 +309,7 @@ class Glb:
             f.write(struct.pack("<I4s", len(js), b"JSON") + js)
             f.write(struct.pack("<I4s", len(cuerpo), b"BIN\0") + cuerpo)
 
-
 class escritura_segura:
-    """Escribe en un temporal y renombra: un corte a medias no deja archivos rotos."""
 
     def __init__(self, ruta: Path):
         self.ruta, self.tmp = ruta, ruta.with_name(f"{ruta.name}.{os.getpid()}.tmp")
@@ -370,9 +326,7 @@ class escritura_segura:
         else:
             os.replace(self.tmp, self.ruta)
 
-
 def columnas(datos, n: int, total: int, relleno=0.0) -> np.ndarray | None:
-    """Convierte un canal de vértices en (total, n) float32."""
     if datos is None or len(datos) != total:
         return None
     a = np.asarray(datos, np.float32).reshape(total, -1)[:, :n]
@@ -380,11 +334,9 @@ def columnas(datos, n: int, total: int, relleno=0.0) -> np.ndarray | None:
         a = np.hstack([a, np.full((total, n - a.shape[1]), relleno, np.float32)])
     return np.nan_to_num(a)
 
-
 def unitarios(v: np.ndarray, defecto) -> np.ndarray:
     largo = np.linalg.norm(v, axis=1, keepdims=True)
     return np.where(largo > 1e-6, v / np.maximum(largo, 1e-6), np.float32(defecto)).astype(np.float32)
-
 
 class Exportador:
     def __init__(self, paquete: Paquete, tarea: dict, shaders: dict, persistent: str):
@@ -392,14 +344,9 @@ class Exportador:
         self.g = Glb()
         self.nodos, self.mallas, self.materiales, self.texturas = {}, {}, {}, {}
         self.avisos = []
-        # Se guardan todos: las cachés van por id(), que Python reutiliza en cuanto se suelta un objeto,
-        # y una pieza acabaría con la textura de otra.
         self.paquetes, self.vivas = [], []
 
-    # --- jerarquía ---
     def crear_nodos(self, fusion: dict[str, int]):
-        """Crea los nodos del prefab. Los huesos que ya están en `fusion` (nombre -> nodo)
-        no se duplican: lo que cuelga de ellos se engancha al nodo existente."""
         self.nodos, self.rutas = {}, {}
         trs = {pid: o.read() for pid, o in self.p.principal.objects.items()
                if o.type.name in ("Transform", "RectTransform")}
@@ -438,9 +385,7 @@ class Exportador:
             if t.m_Father.m_PathID not in self.nodos:
                 self.g.j["scenes"][0]["nodes"].append(self.nodos[pid])
 
-    # --- mallas ---
     def leer_malla(self, malla):
-        """Atributos (ya convertidos) e índices de cada submalla."""
         h = MeshHandler(malla)
         h.process()
         n = h.m_VertexCount
@@ -466,7 +411,6 @@ class Exportador:
                 canal += 1
         col = columnas(h.m_Colors, 4, n, 1.0)
         if col is not None:
-            # Con "_" delante: el juego guarda aquí datos del contorno, no un color visible.
             c8 = np.clip(col * 255 + 0.5, 0, 255).astype(np.uint8)
             attrs["_COLOR_UNITY"] = g.accesor(c8, "VEC4", 34962, normalizado=True)
 
@@ -492,7 +436,6 @@ class Exportador:
         return attrs, submallas, h, n
 
     def crear_piel(self, malla, huesos, h, n):
-        """Accesores de huesos/pesos y la piel, o (None, None) si no está rigada."""
         bind = malla.m_BindPose
         joints = [self.nodos.get(b.m_PathID) if not b.m_FileID else None for b in huesos]
         idx = columnas(h.m_BoneIndices, 4, n)
@@ -513,25 +456,20 @@ class Exportador:
             validos = [x for x in joints if x is not None]
             if not validos:
                 return None, None
-            # glTF no admite huesos repetidos ni nulos: se crean nodos de relleno
             for i, x in enumerate(joints):
                 if x is None:
                     joints[i] = self.g.anadir("nodes", {"name": f"hueso_ausente_{i}"})
                     self.g.j["scenes"][0]["nodes"].append(joints[i])
         m = np.float32([[getattr(b, f"e{f}{c}") for c in range(4) for f in range(4)] for b in bind])
-        m = m.reshape(-1, 4, 4)            # [hueso][columna][fila]
-        m[:, 0, :] *= -1                   # S·M·S con S = diag(-1, 1, 1, 1)
+        m = m.reshape(-1, 4, 4)
+        m[:, 0, :] *= -1
         m[:, :, 0] *= -1
         ibm = self.g.accesor(m.reshape(-1, 16), "MAT4")
         piel = self.g.anadir("skins", {"joints": joints, "inverseBindMatrices": ibm})
         return {"JOINTS_0": self.g.accesor(idx, "VEC4", 34962),
                 "WEIGHTS_0": self.g.accesor(pesos, "VEC4", 34962)}, piel
 
-    # --- materiales ---
     def textura(self, tex, modo: str) -> tuple[int, bool]:
-        """Incrusta la textura. glTF solo sabe mezclar por alfa, así que lo que en el
-        juego multiplica (rubor, sombras) o suma (luces) se convierte a su equivalente."""
-        # Los normales son muchos y se ven pequeños: sus texturas van a la mitad y, sin transparencia, en JPEG.
         ligera = "normal" in self.t
         clave = id(tex), modo if modo in ("MULTIPLICA", "SUMA") or ligera and modo == "OPAQUE" else ""
         if clave not in self.texturas:
@@ -566,8 +504,6 @@ class Exportador:
         return self.texturas[clave]
 
     def textura_suelta(self, material: str):
-        """Colas y uniformes genéricos no traen textura asignada: el juego la elige
-        según el personaje. Se usa la variante cuyo nombre más se parece."""
         if self.t["tipo"] == "escenarios":
             return self.primera_textura(self.texturas_de_escenario(material))
         nombres = {a.nombre.rsplit("/", 1)[1]: a for a in self.t["sueltas"]}
@@ -591,8 +527,6 @@ class Exportador:
         return self.primera_textura(sorted(cand, key=parecido)[:3])
 
     def texturas_de_uniforme(self, material: str) -> list[str]:
-        """pfb_bdy<traje>_<altura>_<forma>_<busto> -> tex_bdy<traje>_<piel>_<busto>_diff,
-        empezando por el tono de piel más claro. El 0001 (dorsal) reparte tres texturas."""
         m = re.search(r"/pfb_(bdy(\d{4}_\d\d)(?:_\d\d)?)_\d_\d_(\d)$", self.t["nombre"])
         if not m:
             return []
@@ -606,8 +540,6 @@ class Exportador:
                 for t in (traje, f"{corto}_00") for fin in ("", "_00")]
 
     def texturas_de_escenario(self, material: str) -> list[Asset]:
-        """mtl_env_X_002_turf00_lm00 -> tex_env_X_112_turf00. Los tres dígitos son
-        estación, clima y hora; se prefiere primavera despejada a la hora del prefab."""
         m = re.match(r"mtl_(.+)_(\d{3})_([a-z]+\d*)", material)
         if not m:
             return []
@@ -620,7 +552,6 @@ class Exportador:
         for a in candidatas:
             datos = leer_asset(self.persistent, a)
             if datos:
-                # Un mod puede llevar varias en el mismo archivo: la que se llama como él.
                 todas = [o.read() for o in UnityPy.load(datos).objects if o.type.name == "Texture2D"]
                 suya = a.nombre.rsplit("/", 1)[-1]
                 if todas:
@@ -650,9 +581,9 @@ class Exportador:
         m = {"name": nombre, "pbrMetallicRoughness": pbr}
         if tex is None:
             self.avisos.append(f"{nombre}: sin textura")
-            if "_tear" in nombre:  # lágrimas: ocultas salvo cuando el juego las anima
+            if "_tear" in nombre:
                 pbr["baseColorFactor"], m["alphaMode"] = [1, 1, 1, 0], "BLEND"
-            elif re.search("monitor|mirr?or", nombre):  # imagen generada en vivo por el juego
+            elif re.search("monitor|mirr?or", nombre):
                 pbr["baseColorFactor"] = [0.05, 0.05, 0.05, 1]
         elif type(tex).__name__ == "Texture2D":
             modo = self.transparencia(mat)
@@ -661,7 +592,6 @@ class Exportador:
             if principal:
                 e, d = principal.m_Scale, principal.m_Offset
                 if (e.x, e.y, d.x, d.y) != (1, 1, 0, 0):
-                    # el origen de V está arriba en glTF y abajo en Unity
                     info["extensions"] = {"KHR_texture_transform": {
                         "offset": [d.x, 1 - e.y - d.y], "scale": [e.x, e.y]}}
                     self.g.j["extensionsUsed"] = ["KHR_texture_transform"]
@@ -677,14 +607,11 @@ class Exportador:
         return self.materiales[id(mat)]
 
     def transparencia(self, mat) -> str:
-        """OPAQUE, MASK, BLEND, MULTIPLICA o SUMA, según el shader del juego."""
         info = self.shaders.get(str(mat.m_Shader.m_PathID), {})
         if not info and (parte := re.search("_(cheek|mayu)", mat.m_Name.lower())):
-            # Un mod con su propia copia del shader: se sabe por la pieza de la cara que es.
             return "MULTIPLICA" if parte[1] == "cheek" else "BLEND"
         floats = dict(mat.m_SavedProperties.m_Floats)
         cola = mat.m_CustomRenderQueue if mat.m_CustomRenderQueue > 0 else info.get("cola", 2000)
-        # cada factor es un número fijo o el nombre de una propiedad del material
         ori, dst = (int(floats.get(x, d)) if isinstance(x, str) else x
                     for x, d in zip(info.get("mezcla", (1, 0)), (1, 0)))
         nombre = info.get("nombre", "").rsplit("Gallop/", 1)[-1]
@@ -704,7 +631,6 @@ class Exportador:
             if tex is not None and type(tex).__name__ == "Texture2D":
                 guardar_png(tex, self.t["destino"].parent / "mapas" / f"{tex.m_Name}.png")
 
-    # --- todo junto ---
     def exportar(self) -> dict:
         total = self.anadir_prefab(self.p)
         if total["mallas"]:
@@ -729,10 +655,10 @@ class Exportador:
                 ref, huesos = (filtro.read().m_Mesh if filtro else None), []
             malla = self.p.seguir(self.p.principal, ref)
             if malla is not None and malla.m_Name.startswith("M_Tear") and "normal" in self.t:
-                continue  # las lágrimas, que el juego lleva ocultas
+                continue
             mats = [self.p.seguir(archivo_de(r), m) for m in r.m_Materials or []] if "normal" in self.t else []
             if mats and all(m is not None and "_tear" in m.m_Name.lower() for m in mats):
-                continue  # las mismas, con otro nombre en un mod
+                continue
             if malla is None or nodo is None:
                 if ref and ref.m_PathID:
                     self.avisos.append(f"{self.g.j['nodes'][nodo]['name'] if nodo is not None else '?'}: "
@@ -764,22 +690,13 @@ class Exportador:
             if piel is None:
                 self.g.j["nodes"][nodo]["mesh"] = m
             else:
-                # una malla con piel ignora su nodo: va suelta en la raíz de la escena
                 nuevo = self.g.anadir("nodes", {"name": f"{malla.m_Name}_malla", "mesh": m, "skin": piel})
                 self.g.j["scenes"][0]["nodes"].append(nuevo)
             vertices += n
             piezas += 1
         return {"mallas": piezas, "vertices": vertices}
 
-
-# =============================================================================
-#  Chibis montados con los bailes de la caja de música
-# =============================================================================
 def leer_clip(clip) -> tuple[float, dict]:
-    """AnimationClip -> (fps, {crc de la ruta del hueso: {propiedad glTF: array por fotograma}}).
-
-    Unity reparte las curvas en tres bloques seguidos: "streamed" (tramos cúbicos),
-    "dense" (un valor por fotograma) y "constant" (un solo valor)."""
     mc = clip.m_MuscleClip
     datos, fps = mc.m_Clip.data, clip.m_SampleRate
     n = max(1, round((mc.m_StopTime - mc.m_StartTime) * fps) + 1)
@@ -798,7 +715,7 @@ def leer_clip(clip) -> tuple[float, dict]:
         dt = np.clip(t[desde:] - inicio, 0, None) if abs(inicio) < 1e30 else np.zeros(n - desde)
         for _ in range(claves):
             a, b, c, d = reales[i + 1:i + 5].astype(np.float64)
-            valores[desde:, enteros[i]] = ((a * dt + b) * dt + c) * dt + d  # lo pisa la clave siguiente
+            valores[desde:, enteros[i]] = ((a * dt + b) * dt + c) * dt + d
             i += 5
     if de.m_CurveCount:
         muestras = np.asarray(de.m_SampleArray, np.float32).reshape(-1, de.m_CurveCount)
@@ -819,7 +736,7 @@ def leer_clip(clip) -> tuple[float, dict]:
             pistas[b.path]["scale"] = v
         else:
             v = v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9) * [1, -1, -1, 1]
-            for f in range(1, n):  # q y -q son el mismo giro: se elige el camino corto
+            for f in range(1, n):
                 if v[f] @ v[f - 1] < 0:
                     v[f] = -v[f]
             pistas[b.path]["rotation"] = v
@@ -827,10 +744,8 @@ def leer_clip(clip) -> tuple[float, dict]:
         raise ValueError(f"{clip.m_Name}: {valores.shape[1]} curvas, pero los huesos usan {col}")
     return fps, dict(pistas)
 
-
 class ExportadorChibi(Exportador):
     REPOSO = {"translation": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]}
-    # pieza de la cara -> (dato del baile, filas de su textura); todas tienen 4 columnas
     CARA = {"M_Eye": ("ojos", 8), "M_Mouth": ("boca", 8), "M_Mayu_L": ("ceja_l", 4), "M_Mayu_R": ("ceja_r", 4)}
 
     def exportar(self) -> dict:
@@ -852,8 +767,6 @@ class ExportadorChibi(Exportador):
         return total
 
     def crear_expresiones(self) -> dict:
-        """El juego cambia de gesto desplazando la textura, algo que glTF no puede animar.
-        Se crea una copia de cada ojo/boca/ceja por gesto y se enseña solo la que toca."""
         nodos, salida = self.g.j["nodes"], {}
         for i in range(len(nodos)):
             nombre = nodos[i]["name"]
@@ -898,7 +811,6 @@ class ExportadorChibi(Exportador):
             return
         clips = [(b, parte, *clip_en_cache(self.persistent, a))
                  for b in self.t["bailes"] for parte, a in b["clips"].items()]
-        # una pista que nunca se aparta de la postura de reposo en ningún baile sobra
         utiles = set()
         for _, _, _, pistas in clips:
             for hueso, props in pistas.items():
@@ -939,10 +851,7 @@ class ExportadorChibi(Exportador):
         if sin_hueso:
             self.avisos.append(f"los bailes mueven {len(sin_hueso)} huesos que este chibi no tiene")
 
-
 class ExportadorNormal(Exportador):
-    """Un personaje a tamaño normal: cuerpo, cabeza y cola en un solo esqueleto. Sin movimientos: sus
-    huesos se llaman como los de los chibis y tienen los mismos giros, y la app usa los bailes de ellos."""
 
     def exportar(self) -> dict:
         total = self.anadir_prefab(self.p)
@@ -961,7 +870,6 @@ class ExportadorNormal(Exportador):
         return total
 
     def leer_tela(self, a: Asset) -> dict | None:
-        """Los muelles de la falda, el pelo y la cola, y las partes del cuerpo con las que chocan."""
         p = Paquete(self.persistent, [a])
         t = next((x for o in (p.principal.objects.values() if p.principal else ()) if o.type.name == "MonoBehaviour"
                   and "springParam" in (x := o.read_typetree())), None)
@@ -969,7 +877,7 @@ class ExportadorNormal(Exportador):
             self.avisos.append(f"{a.nombre}: sin datos de tela")
             return None
 
-        def punto(v):  # como el resto del modelo, con la X al revés
+        def punto(v):
             return [-v["x"], v["y"], v["z"]]
 
         choques = [{"nombre": c["_collisionName"], "hueso": c["_targetObjectName"], "a": punto(c["_offset"]),
@@ -981,7 +889,6 @@ class ExportadorNormal(Exportador):
                     for h in (raiz, *raiz["_childElements"])] for raiz in t["springParam"]]
         return {"choques": choques, "cadenas": cadenas}
 
-
 def clip_en_cache(persistent: str, a: Asset) -> tuple[float, dict]:
     clips = _ctx.setdefault("clips", {})
     if a.nombre not in clips:
@@ -992,7 +899,6 @@ def clip_en_cache(persistent: str, a: Asset) -> tuple[float, dict]:
         clips[a.nombre] = leer_clip(clip)
     return clips[a.nombre]
 
-
 def componentes(go):
     for c in go.m_Component:
         c = getattr(c, "component", None) or (c[1] if isinstance(c, tuple) else c)
@@ -1001,7 +907,6 @@ def componentes(go):
         except (FileNotFoundError, KeyError, ValueError):
             continue
 
-
 def guardar_png(tex, ruta: Path):
     if ruta.exists():
         return
@@ -1009,19 +914,13 @@ def guardar_png(tex, ruta: Path):
         with escritura_segura(ruta) as f:
             tex.image.save(f, "PNG", compress_level=4)
     except PermissionError:
-        if not ruta.exists():  # si existe, otro proceso acaba de guardar la misma textura
+        if not ruta.exists():
             raise
 
-
-# =============================================================================
-#  Procesos de trabajo
-# =============================================================================
 _ctx: dict = {}
-
 
 def iniciar_proceso(persistent, shaders):
     _ctx.update(persistent=persistent, shaders=shaders)
-
 
 def procesar(tarea: dict) -> dict:
     res = {"nombre": tarea["nombre"], "destino": str(tarea["destino"]), "estado": "ok",
@@ -1042,13 +941,11 @@ def procesar(tarea: dict) -> dict:
                 for o in UnityPy.load(datos).objects if datos else ():
                     if o.type.name == "Texture2D":
                         guardar_png(o.read(), ruta)
-    except Exception as e:  # un modelo roto no debe parar el resto; queda en el informe
+    except Exception as e:
         res.update(estado="error", avisos=[f"{type(e).__name__}: {e}"])
     return res
 
-
 def leer_shaders(persistent: str, asset: Asset | None) -> dict:
-    """path_id -> nombre, cola de dibujado y modo de mezcla, para saber qué es transparente."""
     datos = leer_asset(persistent, asset) if asset else None
     colas = {"background": 1000, "geometry": 2000, "alphatest": 2450, "transparent": 3000, "overlay": 4000}
     salida = {}
@@ -1070,22 +967,16 @@ def leer_shaders(persistent: str, asset: Asset | None) -> dict:
                                       for x in (b.srcBlend, b.destBlend)]
             salida[str(o.path_id)] = info
         except Exception:
-            continue  # sin datos de este shader se usa solo el nombre del material
+            continue
     return salida
 
-
-# =============================================================================
-#  Programa principal
-# =============================================================================
 def abrir_master(persistent: Path):
     mdb = (persistent / "master" / "master.mdb").as_posix()
     con = sqlite3.connect("file:" + urllib.parse.quote(mdb) + "?mode=ro&immutable=1", uri=True)
     con.row_factory = sqlite3.Row
     return con
 
-
 def leer_bailes(con, assets: dict) -> list[dict]:
-    """Los bailes de la caja de música, con sus animaciones y su gesto."""
     bailes = []
     for r in con.execute(
             "select s.label, s.body_motion, group_concat(distinct j.song_type) tipos, f.eyebrow_l, f.eyebrow_r, "
@@ -1100,9 +991,7 @@ def leer_bailes(con, assets: dict) -> list[dict]:
                            "boca": r["mouth"], "ceja_l": r["eyebrow_l"], "ceja_r": r["eyebrow_r"]})
     return bailes
 
-
 def otros_movimientos(con, assets: dict, ident: str = "") -> list[dict]:
-    """Lo que hacen en la caja sin bailar: estar quietas y el gesto con el que agradecen un Umazing!"""
     ruta = "3d/motion/mini/event/body/"
     quieta = assets.get(f"{ruta}chara/chr{ident}_00/anm_min_eve_chr{ident}_00_idle01_loop",
                         assets.get(f"{ruta}type00/anm_min_eve_type00_idle01_loop"))
@@ -1115,9 +1004,7 @@ def otros_movimientos(con, assets: dict, ident: str = "") -> list[dict]:
                       "ceja_l": m["eyebrow_l"], "ceja_r": m["eyebrow_r"]})
     return r
 
-
 def guardar_canciones(con, bailes: list[dict], ruta: Path):
-    """Qué bailes puede elegir el juego con cada canción."""
     with escritura_segura(ruta) as f:
         texto = io.TextIOWrapper(f, "utf-8-sig", newline="")
         w = csv.writer(texto, delimiter=";")
@@ -1130,12 +1017,8 @@ def guardar_canciones(con, bailes: list[dict], ruta: Path):
         texto.flush()
         texto.detach()
 
-
 def tareas_de_bailes(filtros, assets, deps, nombres, con, bailes, salida: Path, uniforme=False,
                      de_la_app=False) -> list[dict]:
-    """Un chibi por personaje y traje propio o, con `uniforme`, uno por personaje con el
-    uniforme escolar, que es como salen en la caja de música del juego. Los trajes `de_la_app`
-    van sin los movimientos, que son la mitad de lo que ocupan: la app usa los del uniforme."""
     chibi, tareas = "3d/chara/mini/", []
     personajes = {r["id"]: r for r in con.execute("select id, skin, tail_model_id from chara_data")}
     colas = {(r["chara_id"], r["body_type_sub"]): r["tail_model_id"] for r in con.execute(
@@ -1178,7 +1061,7 @@ def tareas_de_bailes(filtros, assets, deps, nombres, con, bailes, salida: Path, 
             propios = bailes + otros_movimientos(con, assets, ident)
             destino = salida / "jukebox" / "chibis" / f"{ident}.glb"
         else:
-            propios = bailes + (otros_movimientos(con, assets, ident) if de_la_app else [])  # por sus caras
+            propios = bailes + (otros_movimientos(con, assets, ident) if de_la_app else [])
             carpeta = f"{ident} ({quien})" if quien else ident
             destino = salida / "bailes" / carpeta / f"chibi{ident}_{traje}.glb"
             if de_la_app:
@@ -1187,22 +1070,17 @@ def tareas_de_bailes(filtros, assets, deps, nombres, con, bailes, salida: Path, 
         tareas.append({"nombre": f"{n}#{ident}" if app else n, "tipo": "jukebox" if app else "bailes", "personaje": quien, "sin_clips": de_la_app, "assets": con_dependencias(n, assets, deps),
                        "piezas": [con_dependencias(x, assets, deps) for x in piezas],
                        "texturas": {k: v for k, v in fijas.items() if v}, "bailes": propios,
-                       "gesto": {"ojos": 0, "boca": 1, "ceja_l": 0, "ceja_r": 0},  # WaraiA, la sonrisa normal
+                       "gesto": {"ojos": 0, "boca": 1, "ceja_l": 0, "ceja_r": 0},
                        "sueltas": [], "variantes": [], "mapas": False,
                        "destino": destino})
     return tareas
 
-
 def tareas_de_personajes(filtros, assets, deps, nombres, con, bailes, salida: Path) -> list[dict]:
-    """Todo lo que baila en la app: chibis con el uniforme, sus trajes y los de tamaño normal."""
     comunes = filtros, assets, deps, nombres, con, bailes, salida
     return (tareas_de_bailes(*comunes, uniforme=True) + tareas_de_bailes(*comunes, de_la_app=True)
             + tareas_de_normales(*comunes[:5], salida))
 
-
 def tareas_de_normales(filtros, assets, deps, nombres, con, salida: Path, mas: tuple = ()) -> list[dict]:
-    """Los de los chibis a tamaño normal, con el uniforme y sus trajes, y los personajes no jugables,
-    que solo existen así."""
     tareas, texturas = [], collections.defaultdict(list)
     for n in sorted(assets):
         if n.startswith("3d/chara/") and "/textures/" in n and re.search("(_diff|_cheek0)$", n):
@@ -1213,7 +1091,7 @@ def tareas_de_normales(filtros, assets, deps, nombres, con, salida: Path, mas: t
     for n in sorted(assets):
         if m := re.match(r"3d/chara/mini/body/mbdy([1-9]\d{3})_(\d\d)/pfb_mbdy\1_\2$", n):
             trajes[int(m[1])].append(m[2])
-    for i, t in mas:  # los que ese personaje no se pone en la caja, para los mods
+    for i, t in mas:
         if t not in trajes[i]:
             trajes[i].append(t)
     for r in con.execute("select id, height, shape, bust, skin, scale, tail_model_id from chara_data order by id"):
@@ -1247,29 +1125,22 @@ def tareas_de_normales(filtros, assets, deps, nombres, con, salida: Path, mas: t
                            "destino": salida / "jukebox" / "normales" / f"{i}{sufijo}.glb"})
     return tareas
 
-
 CAJA = {"caja": "sourceresources/3d/env/home/home10001/addition/prefabs/pfb_env_home10001_addprop002_000",
         "mini": "3d/env/home/jukebox/mini/pfb_mini_jukebox"}
-
 
 def tareas_de_la_caja(assets, deps, salida: Path) -> list[dict]:
     return [{"nombre": n, "tipo": "jukebox", "personaje": "", "assets": con_dependencias(n, assets, deps),
              "sueltas": [], "variantes": [], "mapas": True, "destino": salida / "jukebox" / f"{k}.glb"}
             for k, n in CAJA.items() if n in assets]
 
-
 def sin_etiquetas(texto: str) -> str:
-    """Fuera <i>, <color=...> y compañía, que solo entiende el juego."""
     return re.sub(r"</?[a-z]+(=[^<>]*)?>", "", texto)
-
 
 def leer_textos(con, categoria: int) -> dict[int, str]:
     return {i: sin_etiquetas(t).replace("\\n", "\n").strip()
             for i, t in con.execute('select "index", text from text_data where category=?', (categoria,))}
 
-
 def textos_de_los_dos() -> dict[str, dict[int, dict[int, str]]]:
-    """Textos de cada juego instalado: el global los tiene en inglés y el de Japón, en japonés."""
     textos = {}
     for persistent in buscar_juegos():
         try:
@@ -1280,26 +1151,20 @@ def textos_de_los_dos() -> dict[str, dict[int, dict[int, str]]]:
                 textos[region] = {c: leer_textos(con, c) for c in (6, 14, 16, 17, 128, 228, 372)}
                 con.close()
         except (SystemExit, sqlite3.Error):
-            pass  # el otro juego es una ayuda, no hace falta
+            pass
     return textos
 
-
 def creditos_en_ingles(texto: str) -> str:
-    """Los de canciones que aún no han salido en Global: se traduce el papel de cada persona."""
     for ja, en in (("ストリングスアレンジ", "Strings"), ("作詞", "Lyrics"), ("作曲", "Music"), ("編曲", "Arrangement")):
         texto = texto.replace(ja, en)
     texto = re.sub(r"(?<=Lyrics|.Music)・(?=Music|Arrangement)", " / ", texto)
     return re.sub(r"\s*[：:]\s*", ": ", texto).replace("、", ", ").replace("・", ", ").replace("　", " ")
 
-
 def guardar_datos_jukebox(con, bailes, nombres, persistent: Path, assets, carpeta: Path, tareas: list[dict]):
-    """datos.json (personajes, comentarios, canciones y bailes), las carátulas y los colores de las luces.
-    `tareas` son los modelos que se podrían sacar: cuentan los que el juego ya haya descargado."""
     hay = {f"{t['destino'].parent.name}/{t['destino'].stem}" for t in tareas if t["assets"][0].hash and
            (persistent / "dat" / t["assets"][0].hash[:2] / t["assets"][0].hash).exists()}
     audios = buscar_audios([persistent, *buscar_juegos()])[0]
     con_letra = {int(m[1]) for m in re.finditer(r"/m(\d+)_lyrics", " ".join(buscar_letras([persistent, *buscar_juegos()])))}
-    # Primero los textos oficiales; para lo que aún no ha salido en Global, traducciones_en.json.
     textos = textos_de_los_dos()
     ingles, japones = textos.get("global", {}), textos.get("jp", {})
     propias, de_japon = (json.loads(p.read_text("utf-8")) if (p := Path(__file__).with_name(n)).exists() else {}
@@ -1309,7 +1174,6 @@ def guardar_datos_jukebox(con, bailes, nombres, persistent: Path, assets, carpet
         return ingles.get(categoria, {}).get(i) or propias.get(mias, {}).get(str(i)) or si_no
 
     def jp(categoria, i, mias="", si_no=""):
-        """En japonés, del juego de Japón; sin él, al menos los nombres."""
         return japones.get(categoria, {}).get(i) or de_japon.get(mias, {}).get(str(i)) or si_no
 
     trajes, nombres_de_traje = collections.defaultdict(list), leer_textos(con, 14)
@@ -1367,9 +1231,7 @@ def guardar_datos_jukebox(con, bailes, nombres, persistent: Path, assets, carpet
             if o.type.name == "Texture2D":
                 guardar_png(o.read(), carpeta / "luces" / f"{n[-1]}.png")
 
-
 def leer_awb(datos: bytes) -> tuple[int, bytes]:
-    """La subclave y la primera pista de un .awb (contenedor AFS2 de CRI)."""
     if datos[:4] != b"AFS2":
         raise ValueError("no es un .awb")
     ancho, (ancho_id, n, alineado, subclave) = datos[5], struct.unpack_from("<HIHH", datos, 6)
@@ -1377,9 +1239,7 @@ def leer_awb(datos: bytes) -> tuple[int, bytes]:
     inicio, fin = (int.from_bytes(datos[i + k * ancho:i + (k + 1) * ancho], "little") for k in (0, 1))
     return subclave, datos[-(-inicio // alineado) * alineado:fin]
 
-
 def convertir_cancion(ffmpeg: str, awb: Path, destino: Path):
-    """De HCA a Ogg Vorbis, al volumen habitual de los servicios de música: en el juego van muy bajas."""
     subclave, datos = leer_awb(awb.read_bytes())
     hz, muestras = decodificar_hca(datos, CLAVE_AUDIO, subclave)
     crudo = muestras.tobytes()
@@ -1402,9 +1262,7 @@ def convertir_cancion(ffmpeg: str, awb: Path, destino: Path):
     finally:
         nuevo.unlink(missing_ok=True)
 
-
 def buscar_audios(juegos: list[Path]) -> tuple[dict, set]:
-    """id -> (es la corta, archivo), la versión de juego antes que la corta; y las que debería haber."""
     mejor, todas = {}, set()
     for persistent in juegos:
         _, indice = abrir_indice(persistent)
@@ -1420,9 +1278,7 @@ def buscar_audios(juegos: list[Path]) -> tuple[dict, set]:
                     mejor[i] = corta, ruta
     return mejor, todas
 
-
 def extraer_musica(args) -> int:
-    """musica/<id>.ogg con todas las canciones de la caja que haya en el disco, de cualquiera de los dos juegos."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise SystemExit("Para la música hace falta ffmpeg:  winget install Gyan.FFmpeg")
@@ -1451,9 +1307,7 @@ def extraer_musica(args) -> int:
     print(f"Listo: {len(tareas) - fallos} canciones en {carpeta}")
     return 1 if fallos else 0
 
-
 def ritmo(awb: Path) -> np.ndarray:
-    """Los golpes de una canción, 200 veces por segundo: sirven para ver dónde coinciden dos versiones."""
     subclave, datos = leer_awb(awb.read_bytes())
     hz, x = decodificar_hca(datos, CLAVE_AUDIO, subclave)
     n = hz // 200
@@ -1461,10 +1315,7 @@ def ritmo(awb: Path) -> np.ndarray:
     golpes = np.maximum(np.diff(np.log(1e-4 + np.sqrt((x ** 2).mean(1)))), 0)
     return golpes - golpes.mean()
 
-
 def desfase(ident: int, awb: dict[str, Path], de_la_caja: Path) -> float | None:
-    """Los tiempos de las letras son los del concierto, que empieza antes o después que la versión de la caja.
-    Los segundos que hay que sumarles; `None` si no se puede saber."""
     ya = json.loads(Path(__file__).with_name("desfases.json").read_text("utf-8"))
     if str(ident) in ya:
         return ya[str(ident)]
@@ -1478,12 +1329,11 @@ def desfase(ident: int, awb: dict[str, Path], de_la_caja: Path) -> float | None:
         i = int(np.fft.irfft(np.fft.rfft(a, n) * np.conj(np.fft.rfft(trozo, n)), n).argmax())
         return (i if i < n // 2 else i - n) / 200
     todo, trozos = donde(b), []
-    for k in range(4):  # por partes: si son de verdad la misma, casi todas dicen lo mismo
+    for k in range(4):
         trozo = np.zeros_like(b)
         trozo[k * len(b) // 4:(k + 1) * len(b) // 4] = b[k * len(b) // 4:(k + 1) * len(b) // 4]
         trozos.append(donde(trozo))
     return todo if sum(abs(t - todo) < 0.15 for t in trozos) >= 3 else None
-
 
 def buscar_letras(juegos: list[Path]) -> list[str]:
     hay = []
@@ -1493,10 +1343,7 @@ def buscar_letras(juegos: list[Path]) -> list[str]:
         indice.close()
     return hay
 
-
 def letra_del_juego(ident: int) -> list[dict] | None:
-    """Los versos con el segundo en que empiezan en la caja: en el original si está el juego de Japón, y la
-    traducción oficial si está Global. Los vacíos son pausas."""
     textos, awb = {}, {}
     juegos = buscar_juegos()
     for persistent in juegos:
@@ -1511,14 +1358,13 @@ def letra_del_juego(ident: int) -> list[dict] | None:
                     textos[region] = {int(t): v.replace("\\n", " ").replace("[COMMA]", ",").strip() for t, _, v in filas if t.isdigit()}
         indice.close()
     audio = buscar_audios(juegos)[0].get(ident)
-    if not textos or not audio or audio[0]:  # con la versión corta no cuadraría
+    if not textos or not audio or audio[0]:
         return None
     mas = desfase(ident, awb, audio[1])
     if mas is None:
         return None
     base, oficial = textos.get("jp") or textos["global"], textos.get("global", {})
     return [{"segundo": round(t / 1000 + mas, 2), "texto": v, "oficial": oficial.get(t, "")} for t, v in sorted(base.items())]
-
 
 def con_dependencias(n: str, assets: dict, deps: dict) -> list[Asset]:
     cierre, pendientes = {n: None}, [n]
@@ -1529,7 +1375,6 @@ def con_dependencias(n: str, assets: dict, deps: dict) -> list[Asset]:
                 cierre[d] = None
                 pendientes.append(d)
     return [assets[x] for x in cierre]
-
 
 def preparar_tareas(args, assets, deps, nombres, salida: Path) -> list[dict]:
     patrones = [(t, re.compile(TIPOS[t])) for t in args.tipo if TIPOS[t]]
@@ -1544,7 +1389,7 @@ def preparar_tareas(args, assets, deps, nombres, salida: Path) -> list[dict]:
     for n in sorted(assets):
         carpeta, base = n.rsplit("/", 1) if "/" in n else ("", n)
         if not base.startswith(("pfb_", "pfbl_")) or "/clothes/" in n:
-            continue  # clothes/ son físicas de tela, sin malla
+            continue
         tipo = next((t for t, p in patrones if p.match(n)), None)
         if not tipo:
             continue
@@ -1559,7 +1404,6 @@ def preparar_tareas(args, assets, deps, nombres, salida: Path) -> list[dict]:
         lugar = ESCENARIO.match(n)
         propias = sueltas.get(lugar[1] if lugar else carpeta, [])
         destino = salida / tipo / Path(*partes) / f"{base.split('_', 1)[1]}.glb"
-        # las variantes son comunes a la carpeta: solo las guarda su primer modelo
         variantes = args.variantes and destino.parent not in con_variantes
         con_variantes.add(destino.parent)
         tareas.append({"nombre": n, "tipo": tipo, "personaje": quien,
@@ -1568,7 +1412,6 @@ def preparar_tareas(args, assets, deps, nombres, salida: Path) -> list[dict]:
                        "variantes": propias if variantes else [], "mapas": args.mapas,
                        "destino": destino})
     return tareas
-
 
 def elegir_juego(args) -> tuple[Path, str, object]:
     if args.datos:
@@ -1596,7 +1439,6 @@ def elegir_juego(args) -> tuple[Path, str, object]:
         if r.isdigit() and 1 <= int(r) <= len(juegos):
             return juegos[int(r) - 1]
 
-
 def argumentos():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--juego", choices=list(CLAVES_INDICE), help="qué versión instalada usar")
@@ -1617,9 +1459,7 @@ def argumentos():
                     help="preparar los datos de Umajukebox con los juegos instalados (lo usa su asistente)")
     return ap.parse_args()
 
-
 def para_la_app(args) -> int:
-    """Lo que hace falta para Umajukebox. Las líneas con @ son para su asistente de primer arranque."""
     if args.datos and not carpeta_persistent(Path(args.datos)):
         print("@sin_juego", flush=True)
         return 3
@@ -1640,12 +1480,7 @@ def para_la_app(args) -> int:
         print(f"@faltan {sin}", flush=True)
     return fallo
 
-
 def servir(args):
-    """Para la app, que va pidiendo por la entrada lo que se pone en pantalla («trajes/1001_30»): se saca
-    en ese momento del juego a <salida>/<región>/ y se contesta «@ok» o «@no <por qué>».
-    Detrás, separados por tabuladores, pueden ir el nombre con el que guardarlo y los mods: «asset|archivo».
-    Con «mod», y un archivo detrás, contesta qué asset del juego sustituye."""
     persistent, region, indice = elegir_juego(args)
     assets, deps = leer_indice(indice)
     indice.close()
@@ -1653,7 +1488,7 @@ def servir(args):
     comunes = assets, deps, nombres_personajes(persistent), master, leer_bailes(master, assets), Path(args.salida).resolve()
     iniciar_proceso(str(persistent), leer_shaders(str(persistent), assets.get("shader")))
     pedidos = queue.Queue()
-    sys.stdin.reconfigure(encoding="utf-8")  # las rutas pueden llevar cualquier letra
+    sys.stdin.reconfigure(encoding="utf-8")
 
     def escuchar():
         for linea in sys.stdin:
@@ -1664,9 +1499,9 @@ def servir(args):
         try:
             pedido = pedidos.get(timeout=args.servir)
         except queue.Empty:
-            pedido = None  # nadie pide nada: se cierra para no gastar memoria
+            pedido = None
         if pedido is None:
-            os._exit(0)  # sin esperar al hilo que escucha
+            os._exit(0)
         pedido, *resto = pedido.split("\t")
         if pedido == "mods":
             print("@ok", json.dumps(identificar_mods(json.loads(resto[0]), assets)), flush=True)
@@ -1697,13 +1532,11 @@ def servir(args):
         r = procesar(t)
         print("@ok" if r["estado"] == "ok" else f"@no {r['estado']}: {' | '.join(r['avisos'])}".replace("\n", " "), flush=True)
 
-
 def main() -> int:
     for flujo in (sys.stdout, sys.stderr):
         flujo.reconfigure(encoding="utf-8", errors="replace")
     args = argumentos()
     return servir(args) if args.servir else para_la_app(args) if args.para_la_app else extraer(args)
-
 
 def extraer(args) -> int:
     if "musica" in args.tipo:
@@ -1768,7 +1601,6 @@ def extraer(args) -> int:
         cola, activos, lleno = iter(tareas), set(), False
         try:
             while True:
-                # pocas en vuelo: así Ctrl+C responde y no se acumula memoria
                 while not lleno and len(activos) < args.procesos * 3 and (t := next(cola, None)):
                     activos.add(pool.submit(procesar, t))
                 if not activos:
@@ -1795,7 +1627,6 @@ def extraer(args) -> int:
     print(f"\nTerminado en {time.time() - inicio:.0f} s: " + ", ".join(f"{n} {e}" for e, n in cuenta.items()))
     print(f"Modelos: {salida}\nInforme: {informe}")
     return 1 if cuenta["error"] or lleno else 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

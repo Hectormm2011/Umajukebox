@@ -1,5 +1,3 @@
-//! Las playlists: traídas de YouTube Music o Spotify con su enlace, o hechas aquí.
-
 use super::{App, Pestana, pantalla::BLANCO};
 use crate::{
     cancion::{Cancion, Playlist},
@@ -21,7 +19,6 @@ pub enum Como {
 }
 
 impl Como {
-    /// Para las pruebas.
     pub fn de(s: &str) -> Self {
         match s {
             "mezclada" => Self::Mezclada,
@@ -31,11 +28,9 @@ impl Como {
     }
 }
 
-/// `yt:<lista>` o `sp:<lista>` si es el enlace de una playlist.
 pub fn clave_de(enlace: &str) -> Option<String> {
     let enlace = enlace.trim();
     if enlace.contains("youtube.com/") || enlace.contains("youtu.be/") {
-        // Las RD… son mezclas sin fin que YouTube inventa para cada uno, no una playlist.
         return parametro(enlace, "list").filter(|l| !l.is_empty() && !l.starts_with("RD")).map(|l| format!("yt:{l}"));
     }
     let resto = enlace.split_once("spotify:playlist:").or_else(|| enlace.split_once("spotify.com/")?.1.split_once("playlist/"))?.1;
@@ -44,7 +39,6 @@ pub fn clave_de(enlace: &str) -> Option<String> {
 }
 
 impl App {
-    /// Con un enlace la trae; con cualquier otra cosa hace una vacía con ese nombre.
     pub(super) fn anadir_playlist(&mut self, s: &str) {
         let s = s.trim();
         if s.is_empty() || self.trayendo {
@@ -91,7 +85,6 @@ impl App {
         self.cambiar_pestana(Pestana::Playlists);
     }
 
-    /// Si ya estaba, se queda con lo nuevo.
     pub(super) fn guardar_playlist(&mut self, p: Playlist) {
         let l = &mut self.guardado.playlists;
         self.playlist = match l.iter().position(|x| !p.de.is_empty() && x.de == p.de) {
@@ -126,14 +119,12 @@ impl App {
             let s = format!("{}: {} {}", self.t("Añadida a la cola", "Added to the queue"), l.len(), self.t("canciones", "songs"));
             self.guardado.cola.extend(l);
             self.cambiado();
-            // Sin nada puesto, empieza ya.
             if self.actual.is_none() {
                 self.siguiente();
             }
             return self.avisar(s);
         }
         let primera = l.remove(0);
-        // Lo que ya esperaba sigue detrás.
         self.guardado.cola.splice(0..0, l);
         self.pedir(primera, true);
     }
@@ -150,12 +141,10 @@ impl App {
         self.avisar(format!("{s} {nombre}"));
     }
 
-    /// Las hechas aquí se pueden cambiar; las de fuera se vuelven a traer enteras.
     pub(super) fn es_mia(&self, cual: usize) -> bool {
         self.guardado.playlists.get(cual).is_some_and(|p| p.de.is_empty())
     }
 
-    /// Añade archivos, o todo lo que haya en una carpeta, a la playlist `cual`.
     pub(super) fn archivos_a_playlist(&mut self, cual: usize, elegir: impl FnOnce() -> Vec<PathBuf> + Send + 'static) {
         let trabajo = || {
             let mut l = vec![];
@@ -187,16 +176,12 @@ impl App {
         });
     }
 
-    // ---------------------------------------------------------------- dibujo
-
-    /// Poner, aleatorio y a la cola: lo que se puede hacer con cualquier lista entera.
     pub(super) fn botones_de_lista(&self, ui: &mut Ui) -> Option<Como> {
         let mut r = None;
         let b = egui::Button::new(egui::RichText::new(format!("▶ {}", self.t("Poner", "Play all"))).color(BLANCO)).fill(VERDE);
         if ui.add(b).clicked() {
             r = Some(Como::Ya);
         }
-        // El hueco de delante es para el dibujo.
         let b = ui.button(format!("        {}", self.t("Aleatorio", "Shuffle")));
         let alto = b.rect.height();
         aleatorio(ui.painter(), b.rect.left_center() + vec2(alto * 0.62, 0.0), alto / 62.0, MARRON);
@@ -281,7 +266,6 @@ impl App {
         });
     }
 
-    /// El «+» de la ficha: mete la canción elegida en una playlist.
     pub(super) fn boton_a_playlist(&mut self, ui: &mut Ui, l: &Lienzo) {
         let (c, radio) = (l.p(1138.0, 252.0), 25.0 * l.esc);
         let b = ui.interact(Rect::from_center_size(c, vec2(2.0, 2.0) * radio), ui.scope_id().with("a-playlist"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);

@@ -1,8 +1,3 @@
-//! El reproductor de YouTube Music: la web oficial en su propia ventana y su propio
-//! proceso. Recibe órdenes por la entrada estándar y avisa de lo que pasa por la salida.
-//! La ventana está oculta salvo que haga falta (iniciar sesión, un vídeo que no arranca...). En los
-//! anuncios que se pueden saltar enseña solo el botón de YouTube, puesto encima de la caja.
-
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -38,12 +33,8 @@ pub enum Orden {
     Ir(f32),
     Volumen(f32),
     Mostrar(bool),
-    /// Abre la página de opciones de la extensión de esa carpeta.
     Opciones { carpeta: String, pagina: String, titulo: String },
-    /// Enseña la ventana hasta que acabe el anuncio, para que la persona pulse «Saltar».
     VerAnuncio,
-    /// Pone el botón «Saltar» de YouTube encima de la ventana `caja`, en ese sitio (izquierda, arriba,
-    /// ancho y alto, en píxeles de dentro de ella). Sin sitio, lo quita.
     Recuadro { caja: isize, sitio: Option<[i32; 4]> },
     Salir,
 }
@@ -52,19 +43,14 @@ pub enum Orden {
 pub enum Aviso {
     Estado { id: String, segundo: f32, duracion: f32, pausa: bool, anuncio: bool, saltable: bool, boton: bool, volumen: f32 },
     Terminada(String),
-    /// La web pide algo a la persona: se ha enseñado la ventana.
     NecesitaAtencion,
     Visible(bool),
-    /// El botón de YouTube está encima de la caja, o ya no.
     Recuadro(bool),
-    /// Si la extensión de esa carpeta ha podido cargarse. El porqué va a los errores.
     Extension { carpeta: String, vale: bool },
-    /// Las opciones de una extensión están abiertas, o ya no.
     Opciones(bool),
     Cerrado,
 }
 
-/// Lo que cuenta la página cada medio segundo.
 #[derive(Deserialize)]
 struct Pagina {
     host: String,
@@ -76,57 +62,43 @@ struct Pagina {
     saltable: bool,
     boton: Option<Boton>,
     fin: bool,
-    /// La que la web ha intentado poner por su cuenta.
     #[serde(default)]
     salto: Option<String>,
-    /// De 0 a 100; -1 si aún no hay reproductor.
     vol: f32,
 }
 
-/// Dónde está en la página el botón de saltar, en píxeles de la pantalla.
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 struct Boton {
     x: f32,
     y: f32,
     ancho: f32,
     alto: f32,
-    /// De sus esquinas redondas.
     radio: f32,
-    /// Píxeles de la pantalla por cada uno de la página.
     escala: f32,
 }
 
 const VIGILANTE: &str = r#"(()=>{
   if (window.top !== window || window.__uma) return; window.__uma = { vol: 0, fin: false };
-  // La web pregunta "¿seguro que quieres salir?" si suena algo: con la ventana oculta, eso
-  // dejaría la canción siguiente esperando para siempre. Este es el primero en enterarse.
   window.addEventListener('beforeunload', e => e.stopImmediatePropagation(), true);
   const U = window.__uma, rep = () => document.querySelector('#movie_player');
   const id = () => new URLSearchParams(location.search).get('v');
-  // La marca de la página o, si algún día cambia, lo que diga el propio reproductor.
   const anuncio = () => { const p = rep(); return !!document.querySelector('.ad-showing') || !!p && (p.getAdState && p.getAdState() === 1 || p.getPresentingPlayerType && p.getPresentingPlayerType() === 2); };
-  // Si ya se puede pulsar «Saltar». Solo se mira: lo pulsa la persona, en esta ventana.
   const saltar = () => anuncio() ? [...document.querySelectorAll('button.ytp-skip-ad-button, button[class*=ytp-ad-skip-button]')].find(b => b.offsetParent && !b.disabled) : null;
-  // Dónde está, si se ve entero y sin nada delante: la caja enseña solo ese trozo de la ventana.
   const boton = () => {
     const b = saltar(); if (!b) return null;
     const r = b.getBoundingClientRect(), k = devicePixelRatio, d = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     if (r.width < 20 || r.height < 12 || r.x < 0 || r.y < 0 || r.right > innerWidth || r.bottom > innerHeight || !d || !b.contains(d)) return null;
     return { x: r.x * k, y: r.y * k, ancho: r.width * k, alto: r.height * k, radio: (parseFloat(getComputedStyle(b).borderTopLeftRadius) || 0) * k, escala: k };
   };
-  // Al pulsarlo, que la caja se entere cuanto antes. Y la rueda no lo saca de su sitio.
   document.addEventListener('click', () => setTimeout(() => contar(false), 80), true);
   window.addEventListener('wheel', e => { if (U.recuadro) e.preventDefault(); }, { capture: true, passive: false });
   const contar = fin => { const v = document.querySelector('video'); window.ipc.postMessage(JSON.stringify({
     host: location.host, id: U.mia || id(), t: v ? v.currentTime : 0, d: v && isFinite(v.duration) ? v.duration : 0,
     pausa: v ? v.paused : true, anuncio: anuncio(), saltable: !!saltar(), boton: boton(), fin, salto: U.salto,
     vol: (p => p && p.getVolume ? (p.isMuted() ? 0 : p.getVolume()) : -1)(rep()) })); };
-  // Al acabar, la web pasaría sola a otra canción: aquí manda la cola de la caja.
-  // `mia` es la que pidió la caja; `suena`, cómo la llama el reproductor (a veces con otro id).
   U.mia = location.pathname === '/watch' ? id() : null; U.suena = null; U.toque = -1e9;
   const callar = () => document.querySelectorAll('video').forEach(v => v.pause());
   const acabar = () => { if (anuncio() || U.fin) return; U.fin = true; callar(); contar(true); };
-  // Si la persona elige otra en esta ventana, se respeta; y cuando esa acabe, sigue la caja.
   for (const e of ['pointerdown', 'keydown']) window.addEventListener(e, e => { if (e.isTrusted) U.toque = performance.now(); }, true);
   const vigilar = () => {
     const p = rep(), v = document.querySelector('video');
@@ -141,7 +113,6 @@ const VIGILANTE: &str = r#"(()=>{
     }
     const quedan = Math.min(v.duration - v.currentTime, p.getDuration() > 5 ? p.getDuration() - p.getCurrentTime() : 1e9);
     if (v.duration > 5 && v.currentTime > 1 && quedan < 0.35) acabar();
-    // El último aviso puede llegar tarde: se deja una alarma para el momento justo.
     else if (quedan < 2.5) { clearTimeout(U.alarma); U.alarma = setTimeout(vigilar, Math.max(20, (quedan - 0.3) * 1000)); }
   };
   document.addEventListener('ended', e => { if (e.target.tagName === 'VIDEO') acabar(); }, true);
@@ -154,24 +125,18 @@ const VIGILANTE: &str = r#"(()=>{
     if (p && p.setVolume && puesto !== id()) { puesto = id(); window.__uma.volumen(window.__uma.vol); } }, 300);
 })();"#;
 
-/// En el aviso de cookies, «Rechazar todo»: solo las necesarias, y así no hay que enseñar la ventana. El
-/// formulario de rechazar es el que lleva `set_eom` a true; el de aceptar, a false.
 const SIN_COOKIES: &str = r#"(()=>{
   const U = window.__uma, f = [...document.forms].find(f => f.querySelector('input[name=set_eom][value=true]'));
   const b = f && f.querySelector('button, input[type=submit]');
   if (b && U && !U.rechazado) { U.rechazado = true; b.click(); }
 })()"#;
 
-/// La ventana, recortada al botón «Saltar» de YouTube y puesta encima de la caja. Se pulsa el botón de
-/// verdad: ni se copia ni se pulsa por la persona.
 struct Recuadro {
     caja: HWND,
     sitio: [i32; 4],
-    /// Dónde estaba la ventana y sus estilos, para dejarla luego como estaba.
     antes: RECT,
     estilo: isize,
     zoom: f64,
-    /// Lo último que se recortó.
     boton: Option<Boton>,
     puesto: bool,
 }
@@ -182,13 +147,11 @@ impl Recuadro {
         unsafe {
             let _ = GetWindowRect(yo, &mut antes);
             let estilo = GetWindowLongPtrW(yo, GWL_EXSTYLE);
-            // Sin sitio en la barra de tareas y sin quitarle el teclado a nadie.
             SetWindowLongPtrW(yo, GWL_EXSTYLE, (estilo & !(WS_EX_APPWINDOW.0 as isize)) | (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize);
             Self { caja, sitio, antes, estilo, zoom: 1.0, boton: None, puesto: false }
         }
     }
 
-    /// Cuánto hay que ampliar o reducir la página para que el botón quepa justo en su sitio.
     fn zoom_para(&self, b: &Boton, pantalla: f64) -> f64 {
         let cabe = |sitio: i32, mide: f32| sitio as f64 / (mide as f64 / b.escala as f64 * pantalla);
         let k = cabe(self.sitio[2], b.ancho).min(cabe(self.sitio[3], b.alto));
@@ -202,13 +165,11 @@ impl Recuadro {
         }
     }
 
-    /// Lo deja encima del sitio, siguiendo a la caja si se mueve.
     fn colocar(&mut self, yo: HWND, b: Boton) {
         unsafe {
             if !IsWindowVisible(self.caja).as_bool() || IsIconic(self.caja).as_bool() {
                 return self.quitar_de_la_vista(yo);
             }
-            // Lo de dentro no empieza en la esquina: antes van el borde y el título.
             let (mut fuera, mut dentro, mut sitio) = (RECT::default(), POINT::default(), POINT { x: self.sitio[0], y: self.sitio[1] });
             let _ = GetWindowRect(yo, &mut fuera);
             let _ = ClientToScreen(yo, &mut dentro);
@@ -220,9 +181,7 @@ impl Recuadro {
                 SetWindowRgn(yo, Some(CreateRoundRectRgn(bx, by, bx + ancho + 1, by + alto + 1, r, r)), true);
                 self.boton = Some(b);
             }
-            // Pegado a la esquina de abajo a la derecha.
             let (x, y) = (sitio.x + self.sitio[2] - ancho - bx, sitio.y + self.sitio[3] - alto - by);
-            // Justo delante de la caja: si otra ventana la tapa, a él también.
             let delante = GetWindow(self.caja, GW_HWNDPREV).ok().filter(|h| !h.is_invalid());
             let siempre = |h: HWND| GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize != 0;
             let mut como = SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER;
@@ -244,7 +203,6 @@ impl Recuadro {
         }
     }
 
-    /// La ventana vuelve a ser la de siempre, escondida.
     fn quitar(mut self, yo: HWND) {
         self.quitar_de_la_vista(yo);
         unsafe {
@@ -259,7 +217,6 @@ impl Recuadro {
 enum Interno {
     Orden(Orden),
     Pagina(Pagina),
-    /// Una extensión se ha cargado, con el id que le ha dado el navegador, o no.
     Extension(String, Result<String, String>),
 }
 
@@ -267,16 +224,13 @@ const ARGUMENTOS: &str = "--autoplay-policy=no-user-gesture-required --disable-f
     --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \
     --disable-gpu --renderer-process-limit=1";
 
-/// Con qué se abre el navegador. Tiene que ser igual en todas las ventanas que comparten perfil.
 fn argumentos(extensiones: bool) -> String {
     if extensiones { ARGUMENTOS.into() } else { format!("{ARGUMENTOS} --disable-extensions") }
 }
 
-/// Pone las extensiones de `en` y quita del navegador las que ya no están. Da las que se esperan.
 fn cargar_extensiones(web: &wry::WebView, en: &Path, puente: &EventLoopProxy<Interno>) -> Result<Vec<String>> {
     let perfil: ICoreWebView2Profile7 = unsafe { web.webview().cast::<ICoreWebView2_13>()?.Profile()?.cast()? };
     let carpetas: Vec<String> = carpetas_de(en);
-    // El navegador las recuerda por su id: se apunta cuál es de cada carpeta.
     let sobran: Vec<String> = apuntadas(en).into_iter().filter(|x| !carpetas.contains(&x.0)).map(|x| x.1).collect();
     if !sobran.is_empty() {
         let quitar = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |_, l| {
@@ -316,7 +270,6 @@ fn carpetas_de(en: &Path) -> Vec<String> {
     l.filter_map(|e| e.file_name().into_string().ok()).filter(|n| !n.starts_with('.')).collect()
 }
 
-/// Carpeta → el id que tiene en el navegador.
 fn apuntadas(en: &Path) -> BTreeMap<String, String> {
     std::fs::read_to_string(en.join("puestas.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
@@ -342,12 +295,10 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
                 let _ = puente.send_event(Interno::Orden(o));
             }
         }
-        // Si la caja se cierra (o falla), esta ventana no se queda huérfana sonando.
         let _ = puente.send_event(Interno::Orden(Orden::Salir));
     });
 
     let puente = bucle.create_proxy();
-    // Sin ninguna, el navegador va sin ellas, que gasta menos. Al quitar la última aún hacen falta, para eso.
     let mut apuntadas = apuntadas(&extensiones);
     let con_extensiones = !apuntadas.is_empty() || !carpetas_de(&extensiones).is_empty();
     let mut contexto = WebContext::new(Some(datos.clone()));
@@ -365,7 +316,6 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
         })
         .build(&ventana)
     };
-    // Si el anterior aún se está cerrando y se abrió de otra manera, hay que esperarlo.
     let mut intentos = 0;
     let web = loop {
         match abrir(&mut contexto) {
@@ -386,12 +336,10 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
         apuntadas.retain(|c, _| faltan.contains(c));
         let _ = std::fs::write(extensiones.join("puestas.json"), serde_json::to_string(&apuntadas)?);
     }
-    // La primera canción espera un poco a que estén: si no, su página se quedaría sin ellas.
     let hasta = Instant::now() + Duration::from_secs(5);
     let mut por_abrir: Option<String> = None;
     let mut opciones: Option<(wry::WebView, Window, WebContext)> = None;
     let mut quiere_opciones: Option<(String, String, String)> = None;
-    // Casi siempre está oculta y solo se oye: que gaste lo menos posible.
     let _ = web.set_memory_usage_level(MemoryUsageLevel::Low);
 
     let mut pedida: Option<(String, Instant)> = None;
@@ -401,7 +349,6 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
     let mut en_puerta: Option<Instant> = None;
     let mut quiere_pausa = false;
     let mut terminada = false;
-    // La ventana se ha abierto por un anuncio, y desde cuándo no hay ninguno: a veces van dos seguidos.
     let mut por_anuncio = false;
     let mut sin_anuncio: Option<Instant> = None;
     let yo = HWND(ventana.hwnd() as _);
@@ -435,7 +382,6 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
             }
             Event::UserEvent(Interno::Orden(o)) => match o {
                 Orden::Poner(id) => {
-                    // El id viene de internet: solo se admite lo que puede ser un id.
                     if id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
                         por_abrir = Some(format!("https://music.youtube.com/watch?v={id}"));
                         pedida = Some((id, Instant::now()));
@@ -464,7 +410,6 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
                 }
                 Orden::Recuadro { caja, sitio } => match (sitio, &mut recuadro) {
                     (Some(s), Some(r)) => r.sitio = s,
-                    // Con la ventana ya a la vista, el botón se pulsa en ella.
                     (Some(s), None) if !ventana.is_visible() => {
                         recuadro = Some(Recuadro::nuevo(yo, HWND(caja as _), s));
                         ejecutar("window.__uma&&(window.__uma.recuadro=true)");
@@ -474,7 +419,6 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
                 },
                 Orden::VerAnuncio => {
                     quitar_recuadro(&mut recuadro);
-                    // Si ya la había abierto la persona, luego no se le cierra.
                     por_anuncio |= !ventana.is_visible();
                     sin_anuncio = None;
                     ventana.set_visible(true);
@@ -518,7 +462,6 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
                     ventana.set_visible(false);
                     avisar(&Aviso::Visible(false));
                 }
-                // Mientras cambia de tamaño no se enseña: el botón aún no está en su sitio definitivo.
                 match (&mut recuadro, p.boton) {
                     (Some(r), Some(b)) => {
                         let zoom = r.zoom_para(&b, ventana.scale_factor());
@@ -535,7 +478,6 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
                 }
                 let a_la_vista = ventana.is_visible() && recuadro.is_none();
                 let cookies = p.host.starts_with("consent.");
-                // Con la ventana a la vista, que elija la persona.
                 if cookies && !a_la_vista {
                     ejecutar(SIN_COOKIES);
                 }
@@ -549,7 +491,6 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
                         avisar(&Aviso::Terminada(id.clone()));
                     }
                 } else if en_su_sitio {
-                    // Con la ventana oculta manda la caja; si está a la vista, también vale su mando.
                     let distinto = p.vol >= 0.0 && (p.vol - (volumen * 100.0).round()).abs() > 1.0;
                     if distinto && (!volumen_puesto || !a_la_vista) {
                         ejecutar(&format!("window.__uma&&window.__uma.volumen({volumen})"));
@@ -558,9 +499,7 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
                     }
                     avisar(&Aviso::Estado { id: id.clone(), segundo: p.t, duracion: p.d, pausa: p.pausa, anuncio: p.anuncio, saltable: p.saltable, boton: p.boton.is_some(), volumen: p.vol });
                 }
-                // Inicio de sesión, vídeo que no arranca o cookies que no se dejan rechazar: que lo vea la persona.
                 let parado = p.pausa && p.t < 0.1 && !quiere_pausa && !terminada && desde.elapsed() > Duration::from_secs(12);
-                // A veces esas páginas pasan solas: solo se enseña la ventana si se quedan.
                 let puerta = cookies || p.host.starts_with("accounts.");
                 en_puerta = if puerta { en_puerta.or(Some(Instant::now())) } else { None };
                 let espera = en_puerta.is_some_and(|t| t.elapsed() > Duration::from_millis(if cookies { 8000 } else { 1500 }));
@@ -579,7 +518,6 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
         if faltan.is_empty() || Instant::now() >= hasta {
             if let Some(u) = por_abrir.take() {
                 let _ = web.load_url(&u);
-                // Lo que tarda en arrancar se cuenta desde ahora.
                 if let Some(p) = &mut pedida {
                     p.1 = Instant::now();
                 }
@@ -610,7 +548,6 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
         } else if (por_abrir.is_some() || quiere_opciones.is_some()) && *control == ControlFlow::Wait {
             *control = ControlFlow::WaitUntil(hasta);
         }
-        // Con el recuadro puesto hay que seguir a la caja; sin él, dormir hasta que pase algo.
         if recuadro.is_some() && *control == ControlFlow::Wait {
             *control = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(30));
         }

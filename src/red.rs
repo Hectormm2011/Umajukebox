@@ -1,5 +1,3 @@
-//! Peticiones web con el cifrado que ya trae Windows.
-
 use anyhow::{Result, anyhow};
 use serde_json::Value;
 use std::{sync::LazyLock, time::Duration};
@@ -26,7 +24,6 @@ pub fn descargar(url: &str) -> Result<Vec<u8>> {
     Ok(r.body_mut().with_config().limit(20 << 20).read_to_vec()?)
 }
 
-/// Todos los valores que cuelgan de `clave`, estén donde estén.
 pub fn buscar<'a>(v: &'a Value, clave: &str, salida: &mut Vec<&'a Value>) {
     match v {
         Value::Object(o) => {
@@ -74,7 +71,6 @@ pub fn descodificar(s: &str) -> String {
     String::from_utf8_lossy(&r).into_owned()
 }
 
-/// El valor de un parámetro de una dirección web.
 pub fn parametro(url: &str, nombre: &str) -> Option<String> {
     let consulta = url.split_once('?')?.1.split('#').next()?;
     consulta.split('&').find_map(|p| p.split_once('=').filter(|(k, _)| *k == nombre).map(|(_, v)| descodificar(v)))

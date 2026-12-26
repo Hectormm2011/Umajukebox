@@ -1,5 +1,3 @@
-//! El apartado de Mods: añadirlos, decir qué hace cada uno y quitarlos.
-
 use super::{App, Datos, Panel, Personaje, Traje, pantalla::{BLANCO, GRIS}};
 use crate::{
     dibujo::{Lienzo, VERDE, texto},
@@ -8,7 +6,6 @@ use crate::{
 use egui::{Align2, Color32, Stroke, Ui, vec2};
 use std::path::{Path, PathBuf};
 
-/// Mete en las listas de personajes y trajes los de los mods.
 pub(super) fn meter(datos: &mut Datos, mods: &[Mod]) {
     datos.personajes.retain_mut(|p| {
         p.trajes.retain(|t| !t.id.starts_with("mod:"));
@@ -38,7 +35,6 @@ pub(super) fn meter(datos: &mut Datos, mods: &[Mod]) {
     }
 }
 
-/// Si al soltarlo en la ventana es para los mods y no una canción.
 pub(super) fn parece(f: &Path) -> bool {
     if f.is_dir() {
         return mods::es_carpeta_de_mod(f);
@@ -48,15 +44,12 @@ pub(super) fn parece(f: &Path) -> bool {
 }
 
 impl App {
-    /// Los archivos del juego que hay que cambiar para el personaje `id` con ese traje, y el modelo que se
-    /// pone en su lugar, si lo hay, con su tamaño.
     pub(super) fn con_que_mods(&self, id: u32, traje: &str) -> (Vec<(String, PathBuf)>, Option<(PathBuf, f32)>) {
         let activos = || self.mods.iter().filter(|m| m.activo);
         let puesto = activos().find(|m| m.uso == Uso::Traje && m.traje() == traje);
         let suyo = activos().find(|m| m.uso == Uso::Personaje && m.id() == id).or(puesto);
         let cambia = activos().filter(|m| m.uso == Uso::Sustituir);
         let modelo = suyo.or_else(|| cambia.clone().find(|m| m.uma == id && m.modelo.is_some()));
-        // El del traje, el último: si dos cambian lo mismo, manda él.
         let mut l: Vec<(String, PathBuf)> = vec![];
         for (a, r) in cambia.chain(puesto).flat_map(|m| m.piezas_para(id)) {
             l.retain(|x| x.0 != a);
@@ -89,11 +82,9 @@ impl App {
         });
     }
 
-    /// Pone a bailar a quien lo lleva.
     fn ver_mod(&mut self, m: &Mod) {
         let id = match m.uso {
             Uso::Personaje => m.id(),
-            // El que baila, si también lo cambia.
             _ if m.uma < 1000 && m.piezas_para(self.personaje).next().is_some() => self.personaje,
             _ if m.uma < 1000 => m.alguno().unwrap_or(0),
             _ => m.uma,
@@ -105,7 +96,6 @@ impl App {
             if m.uso == Uso::Traje {
                 self.guardado.trajes.insert(id, m.traje());
             } else if m.uso == Uso::Sustituir && !suyos.is_empty() && !suyos.contains(self.guardado.trajes.get(&id).unwrap_or(&String::new())) {
-                // Uno de los que cambia, si se lo puede poner.
                 let p = self.datos.personajes.iter().find(|p| p.id == id);
                 if let Some(t) = p.and_then(|p| p.trajes.iter().find(|t| suyos.contains(&t.id))).map(|t| t.id.clone()) {
                     self.guardado.trajes.insert(id, t);
@@ -137,7 +127,6 @@ impl App {
         self.cargar_personaje();
     }
 
-    /// El modelo que está bailando, para abrirlo en Blender y hacer uno a partir de él.
     fn exportar_modelo(&mut self) {
         let (id, traje) = (self.personaje, self.traje.clone());
         let entero = self.guardado.modelo_normal || self.ficha().sin_chibi;
@@ -175,7 +164,6 @@ impl App {
                 let _ = std::fs::create_dir_all(&d);
                 let _ = std::process::Command::new("explorer").arg(d).spawn();
             }
-            // Los de los mods ya son archivos de la persona.
             if self.personaje < PRIMERO && !self.traje.starts_with("mod:") {
                 let b = ui.button(self.t("Guardar el que baila", "Save the dancer"));
                 if b.on_hover_text(self.t("Lo guarda como .glb para cambiarlo con Blender", "Saves it as a .glb you can edit in Blender")).clicked() {

@@ -1,7 +1,3 @@
-"""Decodificador de CRI HCA 2.0 y 3.0, el formato de la música del juego.
-
-ffmpeg no sirve: solo entiende hasta la 2.0, y las canciones del juego son 3.0 (salen distorsionadas).
-"""
 import struct
 import numpy as np
 
@@ -9,7 +5,6 @@ BITS_MAXIMOS = np.array([0, 2, 3, 3, 4, 4, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12])
 RESOLUCION = np.array([14] * 6 + [13] * 6 + [12] * 6 + [11] * 6 + [10] * 7 + [9] * 6 + [8] * 6 + [7, 6, 6, 5, 4, 4, 4, 3, 3, 3] + [2] * 4 + [1] * 9)
 ESCALA = np.sqrt(128) * 2.0 ** (53 / 128 * (np.arange(64) - 63))
 PASO = np.array([1] + [2 / (2 * r + 1) for r in range(1, 8)] + [2 / (2 ** (r - 3) - 1) for r in range(8, 16)])
-# Primera mitad de la ventana de la transformada; la otra se deduce, porque los cuadrados suman 1.
 VENTANA = np.array([
     0.0006905341, 0.00197623, 0.003673861, 0.005724241, 0.008096701, 0.0107732, 0.0137425, 0.0169979,
     0.0205353, 0.02435291, 0.02845051, 0.0328291, 0.03749061, 0.04243791, 0.04767441, 0.05320431,
@@ -21,7 +16,6 @@ VENTANA = np.array([
     0.5758691, 0.5939781, 0.6119811, 0.6298312, 0.6474861, 0.6649001, 0.6820311, 0.6988381,
 ])
 VENTANA = np.concatenate([VENTANA, np.sqrt(1 - VENTANA[::-1] ** 2)])
-# Los coeficientes pequeños van con códigos de longitud variable: [resolución][bits leídos] -> (longitud, valor)
 _c = [[(0, 0)], [(1, 0), (2, 1), (2, -1)], [(2, 0), (2, 1), (2, -1), (3, 2), (3, -2)]]
 _c += [[(3 if r > 3 else 2, 0)] + [(3 if m <= {3: 3, 4: 3, 5: 2, 6: 1, 7: 0}[r] else 4, s * m) for m in range(1, r + 1) for s in (1, -1)] for r in range(3, 8)]
 LARGO, VALOR = np.zeros((8, 16), int), np.zeros((8, 16), int)
@@ -32,7 +26,6 @@ for _r, _l in enumerate(_c):
             LARGO[_r, _i], VALOR[_r, _i] = _n, _v
             _i += 1
     assert _i == 2 ** BITS_MAXIMOS[_r], (_r, _i)
-
 
 def tabla_cifrado(clave: int) -> np.ndarray:
     k = [((clave - 1) >> (8 * i)) & 255 for i in range(7)]
@@ -49,9 +42,7 @@ def tabla_cifrado(clave: int) -> np.ndarray:
     orden = [base[(17 * i) & 255] for i in range(1, 257)]
     return np.array([0] + [b for b in orden if b not in (0, 255)] + [255], np.uint8)
 
-
 def decodificar_hca(datos: bytes, clave: int, subclave: int) -> tuple[int, np.ndarray]:
-    """(frecuencia, muestras[n, canales]). Todas las tramas se leen a la vez, columna a columna."""
     version, cabecera = struct.unpack_from(">HH", datos, 4)
     limpia = bytes(b & 0x7F for b in datos[:cabecera])
     trozo = lambda n: datos[limpia.index(n) + 4:]
@@ -74,7 +65,6 @@ def decodificar_hca(datos: bytes, clave: int, subclave: int) -> tuple[int, np.nd
     pos = np.full(tramas, 16)
 
     def leer(n, si=True):
-        """n bits de cada trama (n puede ser distinto en cada una); solo avanza donde `si`."""
         nonlocal pos
         n = np.where(si, n, 0)
         v = ventanas[fila + np.minimum(pos >> 3, tam)].astype(np.int64) << (pos & 7) & 0xFFFFFFFF
@@ -141,7 +131,6 @@ def decodificar_hca(datos: bytes, clave: int, subclave: int) -> tuple[int, np.nd
     if (pos > tam * 8 - 16).any():
         raise ValueError("trama estropeada (se pasa de largo)")
 
-    # Las bandas sin sitio para sus coeficientes se rellenan con otros de la misma trama, a su volumen.
     if res_min == 0:
         azar = np.random.default_rng(1)
         for c in range(2):

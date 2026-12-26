@@ -43,7 +43,6 @@ pub fn abrir_web(url: &str) {
     }
 }
 
-/// La carpeta donde está `modelos/`: la del programa o una de las que la contienen.
 fn carpeta_base() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let sirve = |d: &std::path::Path| ["global", "jp"].iter().any(|j| d.join("modelos").join(j).join("jukebox/datos.json").exists());
@@ -72,7 +71,6 @@ fn main() {
         return;
     }
     let pide = |que: &str| args.iter().any(|a| a == que);
-    // Donde está el código, los datos se rehacen solo si se pide.
     let casa = instalada.clone().or_else(|| carpeta_base().filter(|d| pide("--preparar") && preparar::extractor(d).is_some()));
     if let Some(d) = casa
         && (pide("--preparar") || !pide("--igualmente") && (!preparar::esta_listo(&d) || !preparar::estrenada(&d) && !pide("--datos")))
@@ -82,9 +80,7 @@ fn main() {
         }
         return;
     }
-    // Solo para pruebas: un archivo con acciones y su momento; ver App::guion.
     let guion = args.iter().position(|a| a == "--guion").and_then(|i| args.get(i + 1)).map(PathBuf::from);
-    // También para pruebas: que no toquen el historial de verdad.
     let datos = args.iter().position(|a| a == "--datos").and_then(|i| args.get(i + 1)).map(PathBuf::from);
     if let Err(e) = arrancar(guion, datos) {
         eprintln!("{e}");

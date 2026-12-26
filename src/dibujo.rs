@@ -1,5 +1,3 @@
-//! Piezas con el aspecto del juego, colocadas con las medidas de la foto (1390 × 2000).
-
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 pub const FOTO: Vec2 = vec2(1390.0, 2000.0);
@@ -32,7 +30,6 @@ impl Lienzo {
     }
 }
 
-/// Dos flechas que se cruzan. Con `esc` a 1 ocupa unos 42 x 32.
 pub fn aleatorio(p: &egui::Painter, c: egui::Pos2, esc: f32, color: Color32) {
     for s in [1.0, -1.0] {
         let q = |x: f32, y: f32| c + egui::vec2(x, y * s) * esc;
@@ -46,7 +43,6 @@ pub fn mezclar(a: Color32, b: Color32, k: f32) -> Color32 {
     Color32::from_rgba_premultiplied(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()), m(a.a(), b.a()))
 }
 
-/// Texto en una línea: se encoge un poco si no cabe y, si aun así no, acaba en "…".
 pub fn texto(ui: &Ui, donde: Pos2, ancla: Align2, s: &str, letra: FontId, color: Color32, ancho: f32) -> Rect {
     let p = ui.painter();
     let mut letra = letra;
@@ -62,7 +58,6 @@ pub fn texto(ui: &Ui, donde: Pos2, ancla: Align2, s: &str, letra: FontId, color:
     r
 }
 
-/// Letras con borde blanco, como los marcadores de arriba.
 pub fn texto_con_borde(ui: &Ui, donde: Pos2, ancla: Align2, s: &str, letra: FontId, color: Color32, borde: Color32, grosor: f32) {
     for i in 0..12 {
         let a = i as f32 * std::f32::consts::TAU / 12.0;
@@ -76,7 +71,6 @@ pub enum Forma {
     Flecha,
 }
 
-/// El botón del pulgar: verde "Umazing!" y, una vez dado, rosa "Umazed!". Medidas del dibujo original, de 738 × 288.
 pub fn boton_umazing(ui: &Ui, r: Rect, dado: bool) -> Response {
     let resp = ui.interact(r, ui.scope_id().with("umazing"), Sense::click());
     let resp = if dado { resp } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand) };
@@ -97,7 +91,6 @@ pub fn boton_umazing(ui: &Ui, r: Rect, dado: bool) -> Response {
 
     p.rect_filled(caja(7.0, 30.0, 730.0, if hundido { 274.0 } else { 282.0 }), radio(54.0), canto);
     p.rect_filled(caja(7.0, 7.0, 730.0, 264.0), radio(54.0), borde);
-    // Más claro en las esquinas de arriba a la izquierda y de abajo a la derecha.
     let dentro = caja(15.0, 14.0, 722.0, 256.0);
     let mut m = egui::Mesh::default();
     m.colored_vertex(dentro.center(), medio);
@@ -120,7 +113,6 @@ pub fn boton_umazing(ui: &Ui, r: Rect, dado: bool) -> Response {
         m.add_triangle(0, 1 + i, 1 + (i + 1) % n);
     }
     p.add(Shape::mesh(m));
-    // Las facetas: una sombra arriba y un brillo abajo a la derecha.
     for (puntos, color) in [
         ([(318.0, 15.0), (640.0, 15.0), (425.0, 102.0)], Color32::from_black_alpha(14)),
         ([(425.0, 102.0), (706.0, 246.0), (276.0, 255.0)], Color32::from_black_alpha(10)),
@@ -130,25 +122,21 @@ pub fn boton_umazing(ui: &Ui, r: Rect, dado: bool) -> Response {
     }
     p.add(Shape::closed_line(contorno, Stroke::new(4.0 * e, filo)));
 
-    // La mano: primero todo un poco más gordo en marrón y encima la piel, para que quede un solo contorno.
     p.rect(caja(33.0, 107.0, 100.0, 205.0), radio(18.0), Color32::from_rgb(112, 94, 228), Stroke::new(7.0 * e, Color32::from_rgb(78, 58, 188)), StrokeKind::Middle);
     for (gordo, color) in [(6.0, Color32::from_rgb(164, 88, 28)), (0.0, Color32::from_rgb(255, 230, 164))] {
         p.rect_filled(caja(82.0 - gordo, 101.0 - gordo, 164.0 + gordo, 204.0 + gordo), radio(20.0 + gordo), color);
         for (x, y) in [(162.0, 116.0), (165.0, 140.0), (161.0, 164.0), (153.0, 187.0)] {
             p.circle_filled(q(x, y), (15.0 + gordo) * e, color);
         }
-        // El pulgar, de la base a la punta.
         for i in 0..=14 {
             let t = i as f32 / 14.0;
             p.circle_filled(q(100.0 + 8.0 * t, 122.0 - 66.0 * t), (19.0 - 5.0 * t + gordo) * e, color);
         }
     }
-    // El destello.
     for (alto, ancho, color) in [(42.0, 33.0, Color32::from_rgb(248, 118, 26)), (28.0, 21.0, Color32::from_rgb(255, 236, 44))] {
         let mut m = egui::Mesh::default();
         m.colored_vertex(q(194.0, 50.0), color);
         for i in 0..32 {
-            // Un astroide algo hinchado: cuatro puntas con los lados hacia dentro.
             let (s, c) = (i as f32 / 32.0 * std::f32::consts::TAU).sin_cos();
             m.colored_vertex(q(194.0 + ancho * c.abs().powf(2.2).copysign(c), 50.0 + alto * s.abs().powf(2.2).copysign(s)), color);
             m.add_triangle(0, 1 + i, 1 + (i + 1) % 32);
@@ -164,7 +152,6 @@ pub fn boton_umazing(ui: &Ui, r: Rect, dado: bool) -> Response {
     resp
 }
 
-/// Botón con sombra, relieve y el brillo en diagonal. Devuelve también dónde va el texto.
 pub fn boton(ui: &Ui, l: &Lienzo, id: &str, r: Rect, color: Color32, radio: f32, forma: Forma) -> (Response, Rect) {
     let resp = ui.interact(r, ui.scope_id().with(id), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     let hundido = resp.is_pointer_button_down_on();
@@ -198,7 +185,6 @@ pub fn boton(ui: &Ui, l: &Lienzo, id: &str, r: Rect, color: Color32, radio: f32,
         p.add(cuerpo(r.translate(vec2(0.0, 6.0 * l.esc)), canto, Stroke::NONE));
     }
     p.add(cuerpo(r, color, Stroke::new(2.0 * l.esc, canto)));
-    // Brillo: una franja en diagonal en la mitad derecha.
     let brillo = if claro { Color32::from_black_alpha(9) } else { Color32::from_white_alpha(34) };
     let (x, d) = (r.left() + r.width() * 0.56, r.height() * 0.55);
     let m = 3.0 * l.esc;
@@ -223,7 +209,6 @@ pub fn interruptor(ui: &Ui, l: &Lienzo, id: &str, r: Rect, valor: bool) -> bool 
     resp.clicked()
 }
 
-/// Paralelogramo blanco de los marcadores.
 pub fn placa(ui: &Ui, l: &Lienzo, x0: f32, y0: f32, x1: f32, y1: f32) {
     let s = (y1 - y0) * 0.28;
     let v = vec![l.p(x0 + s, y0), l.p(x1 + s, y0), l.p(x1, y1), l.p(x0, y1)];

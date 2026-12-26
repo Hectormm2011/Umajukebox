@@ -1,6 +1,3 @@
-//! El icono de los accesos directos: el escudo que trae la caja de música del juego. Como es del juego, el
-//! instalador no lo lleva: se saca de la copia de cada uno y se pone la primera vez que se abre la app.
-
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use windows::{
@@ -11,7 +8,6 @@ use windows::{
     core::{GUID, HSTRING, Interface},
 };
 
-/// Un .ico con la imagen en los tamaños que usa Windows.
 fn a_ico(imagen: &image::RgbaImage) -> Result<Vec<u8>> {
     const LADOS: [u32; 6] = [16, 24, 32, 48, 64, 256];
     let (mut indice, mut datos) = (vec![0, 0, 1, 0, LADOS.len() as u8, 0], vec![]);
@@ -19,7 +15,7 @@ fn a_ico(imagen: &image::RgbaImage) -> Result<Vec<u8>> {
         let mut png = std::io::Cursor::new(vec![]);
         image::imageops::resize(imagen, lado, lado, image::imageops::FilterType::Lanczos3).write_to(&mut png, image::ImageFormat::Png)?;
         let png = png.into_inner();
-        let l = (lado % 256) as u8; // 256 se escribe 0
+        let l = (lado % 256) as u8;
         indice.extend([l, l, 0, 0, 1, 0, 32, 0]);
         indice.extend((png.len() as u32).to_le_bytes());
         indice.extend(((6 + 16 * LADOS.len() + datos.len()) as u32).to_le_bytes());
@@ -38,7 +34,6 @@ fn carpeta(cual: &GUID) -> Option<PathBuf> {
     }
 }
 
-/// Solo si el acceso es de este programa y todavía no tiene ese icono.
 fn cambiar(acceso: &Path, exe: &Path, ico: &Path) -> Result<bool> {
     let igual = |b: &[u16], p: &Path| {
         let n = b.iter().position(|&c| c == 0).unwrap_or(b.len());

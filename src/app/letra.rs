@@ -1,5 +1,3 @@
-//! La letra en la pantalla de la caja: buscarla, seguir la canción y dibujarla.
-
 use super::{App, Fuente, pantalla::{BLANCO, GRIS}};
 use crate::{
     cancion::Idioma,
@@ -15,23 +13,18 @@ pub(super) enum Estado {
     #[default]
     Nada,
     Buscando,
-    /// Con lo que se dice en su lugar.
     NoHay(String),
     Lista(Box<Letra>),
 }
 
-/// La letra de la canción a la vista.
 #[derive(Default)]
 pub(super) struct DeLaCancion {
     clave: String,
     pub(super) estado: Estado,
     traduciendo: bool,
-    /// El idioma que no se ha podido traducir, para no pedirlo sin parar.
     sin_traducir: Option<&'static str>,
     con_romaji: bool,
-    /// Por dónde va el desplazamiento, en versos y con decimales.
     va: f32,
-    /// Dónde empiezan los botones: hasta ahí puede llegar el aviso de su izquierda.
     botones: f32,
 }
 
@@ -59,7 +52,6 @@ impl App {
         }
     }
 
-    /// Que haya letra, romaji y traducción de lo que suena, si están pedidos. Se llama en cada fotograma.
     pub(super) fn atender_letra(&mut self) {
         if !self.guardado.letra {
             return;
@@ -162,9 +154,6 @@ impl App {
         }
     }
 
-    // ---------------------------------------------------------------- dibujo
-
-    /// «Letra», arriba a la derecha de la pantalla; con ella puesta, también sus opciones.
     pub(super) fn botones_de_letra(&mut self, ui: &mut Ui, l: &Lienzo) {
         let puesta = self.guardado.letra;
         let mut x = 1108.0;
@@ -204,7 +193,6 @@ impl App {
             let g = ui.painter().layout(s.to_owned(), l.letra(34.0), GRIS, zona.width() * 0.8);
             ui.painter().galley(pos2(zona.center().x - g.size().x / 2.0, zona.top() + 110.0 * l.esc), g, GRIS);
         };
-        // A la izquierda de los botones, en los renglones que haga falta.
         let botones = self.letra.botones;
         let aviso = |ui: &Ui, s: &str| {
             let hacer = |talla: f32| ui.painter().layout(s.to_owned(), l.letra(talla), GRIS, (botones - 286.0) * l.esc);
@@ -228,7 +216,6 @@ impl App {
 
         let n = letra.versos.len();
         let verso = if letra.con_tiempos { letra.verso(ahora) } else { None };
-        // Cada verso, con lo que lleve debajo, ocupa lo que ocupe.
         let traduccion = letra.traducciones.get(idioma).filter(|t| self.guardado.letra_traducida && t.len() == n);
         let bloque = |i: usize, fuerza: f32| {
             let texto = letra.texto(i);
@@ -255,7 +242,6 @@ impl App {
         let mut pulsado = None;
         let mut va = self.letra.va;
         if letra.con_tiempos {
-            // Se desliza hasta el que toca; de un salto si está lejos.
             let meta = verso.map_or(0.0, |v| v as f32);
             let dt = ui.input(|i| i.stable_dt).min(0.1);
             va = if (meta - va).abs() > 4.0 { meta } else { va + (meta - va) * (1.0 - (-9.0 * dt).exp()) };
@@ -269,13 +255,11 @@ impl App {
         }
         let cerca = |i: usize| if letra.con_tiempos && verso.is_none() { 0.0 } else { (1.0 - (i as f32 - va).abs()).clamp(0.0, 1.0) };
         let hueco = 24.0 * l.esc;
-        // El verso que se canta queda siempre a la misma altura; a su alrededor, los demás.
         let base = va.floor() as usize;
         let alto = |i: usize| bloque(i, cerca(i)).size().y + hueco;
         let arriba = zona.top() + if letra.con_tiempos { 70.0 } else { 20.0 } * l.esc - alto(base.min(n - 1)) * va.fract();
         let mut dibujar = |i: usize, y: f32, g: std::sync::Arc<egui::Galley>| {
             let r = Rect::from_min_size(pos2(zona.left(), y), vec2(zona.width(), g.size().y));
-            // Se desvanecen en los bordes: por abajo está la chibi.
             let k = ((r.center().y - zona.top()) / (50.0 * l.esc)).min((zona.bottom() - r.center().y) / (55.0 * l.esc)).clamp(0.0, 1.0);
             let visible = r.intersect(zona);
             if letra.con_tiempos && visible.is_positive() && !letra.versos[i].texto.is_empty() {
@@ -308,7 +292,6 @@ impl App {
             }
             dibujar(i, y, g);
         }
-        // Que el siguiente cambie a su hora aunque no se mueva nada más.
         if self.sonando() && let Some(f) = (verso.map_or(0, |v| v + 1) < n && letra.con_tiempos).then(|| letra.falta(verso.map_or(0, |v| v + 1), ahora)) {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f32((f - 0.15).clamp(0.016, 1.0)));
         }

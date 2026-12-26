@@ -1,5 +1,3 @@
-//! Lo que se ve. Todas las medidas son píxeles de la foto original (1390 × 2000).
-
 use super::{App, Escena, Fase, Fuente, Panel, Particula, Pestana, color, leer_datos, medios::Mando, spotify};
 use crate::{
     abrir_web,
@@ -33,12 +31,10 @@ impl eframe::App for App {
         self.mirar_version();
         self.bailar();
         self.guion();
-        // Con música va fluido; en reposo basta con menos y gasta menos batería.
         let meta = if self.sonando() { 1.0 } else { 0.0 };
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         self.encendido += (meta - self.encendido) * (dt * 3.0).min(1.0);
         let se_mueve = self.sonando() || self.panel.is_some() || !self.particulas.is_empty() || (self.encendido - meta).abs() > 0.01;
-        // Con movimiento, el ritmo lo marca la pantalla: ver motor::ajustar_ritmo.
         let espera = if ctx.input(|i| i.viewport().minimized == Some(true)) {
             250
         } else if se_mueve {
@@ -114,7 +110,6 @@ impl eframe::App for App {
     }
 }
 
-/// Una opción de los paneles de bailes y trajes.
 fn casilla(ui: &mut Ui, l: &Lienzo, r: Rect, esta: bool, s: &str) -> bool {
     let resp = ui.interact(r, ui.scope_id().with(s), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     let fondo = if esta { mezclar(VERDE, BLANCO, 0.45) } else if resp.hovered() { mezclar(VERDE, BLANCO, 0.8) } else { BLANCO };
@@ -123,7 +118,6 @@ fn casilla(ui: &mut Ui, l: &Lienzo, r: Rect, esta: bool, s: &str) -> bool {
     resp.clicked()
 }
 
-/// 950 · 9.500 · 87,3 mil · 1,2 M
 fn cantidad(n: u64, idioma: Idioma) -> String {
     let (punto, coma, mil) = match idioma {
         Idioma::Espanol => ('.', ',', " mil"),
@@ -179,7 +173,6 @@ impl App {
     }
 
     fn fondo(&mut self, ui: &mut Ui, zona: Rect, l: &Lienzo) {
-        // Pared detrás de la caja, por si la ventana es más ancha que la foto.
         let mut m = egui::Mesh::default();
         for (p, c) in [(zona.left_top(), 0), (zona.right_top(), 0), (zona.right_bottom(), 1), (zona.left_bottom(), 1)] {
             m.colored_vertex(p, [Color32::from_rgb(74, 48, 44), Color32::from_rgb(30, 18, 18)][c]);
@@ -188,7 +181,6 @@ impl App {
         m.add_triangle(0, 2, 3);
         ui.painter().add(Shape::mesh(m));
         if let Some(t) = &self.pared {
-            // Llena todo el hueco sin deformarse: lo que sobra se recorta por igual de los dos lados.
             let [ancho, alto] = t.resolution().map(|n| n as f32);
             let k = (zona.width() / ancho).max(zona.height() / alto);
             let trozo = vec2(zona.width() / (ancho * k), zona.height() / (alto * k));
@@ -197,7 +189,6 @@ impl App {
         let a = self.ambiente();
         let (aspecto, alto) = (zona.width() / zona.height(), zona.height() / l.esc);
         self.en_3d(ui, zona, move |e, p| e.motor.fondo(p.gl(), aspecto, alto, &a));
-        // Pantallita verde del selector: el tiempo que lleva.
         if self.a_la_vista().is_some() && self.encendido > 0.2 {
             let t = if self.cargando { "- - -".into() } else { minutos(self.tiempos().0) };
             ui.painter().text(l.p(696.0, 332.0), Align2::CENTER_CENTER, t, l.letra(36.0), Color32::from_rgb(8, 62, 26));
@@ -212,7 +203,6 @@ impl App {
         }
     }
 
-    /// Los marcadores de arriba: tiempo (TP), volumen (RP), canciones y pulgares.
     fn marcadores(&mut self, ui: &mut Ui, l: &Lienzo) {
         let (seg, dur) = self.tiempos();
         let g = 4.0 * l.esc;
@@ -294,8 +284,6 @@ impl App {
         self.baile(ui, l);
         self.cartel_de_anuncio(ui, l);
 
-        // Barra negra: pulgares, cuántos lleva y el historial.
-        // "Umazing!" hasta que se pulsa; una vez por canción.
         let dado = vista.as_ref().is_some_and(|c| self.umazed_a.as_ref().is_some_and(|(f, t)| *f == c.fuente && *t == c.titulo));
         let b = boton_umazing(ui, l.r(282.0, 1431.0, 528.0, 1520.0), dado);
         let veces = vista.as_ref().map_or(0, |c| self.likes_de(c));
@@ -315,12 +303,8 @@ impl App {
         }
     }
 
-    /// Durante un anuncio de YouTube. Cuando se puede saltar, encima sale el botón de YouTube; si no se
-    /// encuentra dónde está, al pulsar el cartel se abre la ventana de YouTube Music.
     fn cartel_de_anuncio(&mut self, ui: &mut Ui, l: &Lienzo) {
-        // En la esquina de la carátula, sin salirse de ella.
         let r = l.r(595.0, 1102.0, 893.0, 1160.0);
-        // Con un panel delante, no: el recuadro es otra ventana y saldría por encima.
         let libre = self.panel.is_none();
         let cabe = self.anuncio && self.saltable && self.boton_de_yt && !self.yt_visible && self.ventana != 0;
         let k = ui.ctx().pixels_per_point();
@@ -338,7 +322,6 @@ impl App {
             return;
         }
         let b = ui.interact(r, ui.scope_id().with("anuncio"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        // Si en unos segundos no ha salido, se vuelve a lo de abrir la ventana.
         let abrir = self.saltable && !(cabe && (self.recuadro_puesto || !libre || self.ahora() - self.recuadro_desde < 3.0));
         if cabe && self.recuadro_puesto {
             return;
@@ -354,7 +337,6 @@ impl App {
         }
     }
 
-    /// Carátula, título y artista.
     fn portada_y_titulo(&mut self, ui: &mut Ui, l: &Lienzo, vista: Option<&Cancion>) {
         let p = ui.painter().clone();
         let cuadro = l.r(485.0, 752.0, 905.0, 1172.0);
@@ -376,7 +358,6 @@ impl App {
             egui::Image::new(t).corner_radius(l.radio(radio)).paint_at(ui, r);
             return;
         }
-        // Sin carátula: un disco con el color de la canción.
         let c = color(&self.ficha().color);
         let base = titulo.map_or(c, |t| egui::epaint::Hsva::new((super::numero(t) % 360) as f32 / 360.0, 0.42, 0.93, 1.0).into());
         let p = ui.painter();
@@ -393,7 +374,6 @@ impl App {
     fn baile(&mut self, ui: &mut Ui, l: &Lienzo) {
         let zona = l.r(263.0, 1080.0, 563.0, 1420.0);
         let p = ui.painter().with_clip_rect(zona);
-        // Sombras en el suelo.
         for (x, y, ancho) in [(330.0, 1391.0, 62.0), (454.0, 1403.0, 50.0)] {
             for i in 0..6 {
                 let k = 1.0 - i as f32 * 0.14;
@@ -402,7 +382,6 @@ impl App {
         }
         let a = self.ambiente();
         let raton = ui.input(|i| i.pointer.hover_pos());
-        // Mira un poco hacia el ratón cuando se le acerca.
         let giro = raton.filter(|p| zona.expand(120.0 * l.esc).contains(*p)).map_or(0.0, |p| ((p.x - zona.center().x) / zona.width()).clamp(-1.0, 1.0) * 0.45);
         let giro = ui.ctx().animate_value_with_time(ui.scope_id().with("giro"), giro, 0.25);
         self.chibi(ui, zona, l.r(270.0, 860.0, 860.0, 1421.0), a, giro);
@@ -437,13 +416,11 @@ impl App {
         }
     }
 
-    /// La chibi colocada en `zona`, pero con sitio para moverse por todo `hueco` sin que se corte.
     fn chibi(&self, ui: &Ui, zona: Rect, hueco: Rect, a: Ambiente, giro: f32) {
         let aspecto = zona.width() / zona.height();
         let (k, d) = (zona.size() / hueco.size(), (zona.center() - hueco.center()) / hueco.size() * 2.0);
         let lente = glam::Mat4::from_translation(glam::vec3(d.x, -d.y, 0.0)) * glam::Mat4::from_scale(glam::vec3(k.x, k.y, 1.0));
         self.en_3d(ui, hueco, move |e, p| {
-            // Mientras se prepara otro chibi, la postura ya es la del nuevo.
             if let (Some(c), Some((de, postura))) = (&e.motor.chibi, &e.postura)
                 && Arc::ptr_eq(&c.modelo, de)
             {
@@ -462,7 +439,6 @@ impl App {
         p.add(Shape::convex_polygon(vec![a + vec2(3.0 * l.esc, 0.0), punta, b + vec2(3.0 * l.esc, 0.0)], BLANCO, Stroke::NONE));
         p.line_segment([a, punta], borde);
         p.line_segment([punta, b], borde);
-        // El comentario se encoge hasta que cabe entero.
         let dentro = r.shrink2(vec2(18.0, 9.0) * l.esc);
         let mut talla = 31.0;
         loop {
@@ -532,7 +508,6 @@ impl App {
             ui.painter().text(c, Align2::CENTER_CENTER, self.guardado.cola.len().to_string(), l.letra(32.0), BLANCO);
         }
 
-        // Bucle: dos flechas en círculo, en verde cuando está puesto.
         let si = self.guardado.en_bucle;
         let (b, r) = boton(ui, l, "bucle", l.r(279.0, 1737.0, 405.0, 1847.0), if si { VERDE } else { BLANCO }, 18.0, Forma::Recta);
         let c = pos2(r.center().x, r.top() + 38.0 * l.esc);
@@ -580,7 +555,6 @@ impl App {
         self.aviso.take_if(|(_, hasta)| *hasta <= ahora);
         let (s, queda) = match (&self.aviso, self.llega) {
             (Some((s, hasta)), _) => (s.clone(), hasta - ahora),
-            // Lo normal es que tarde décimas; se dice solo si va para largo.
             (None, Some(desde)) if ahora - desde > 0.6 => (self.t("Trayéndola del juego…", "Loading from the game…").into(), 1.0),
             (None, Some(_)) => return ui.ctx().request_repaint_after(std::time::Duration::from_millis(200)),
             _ => return,
@@ -594,10 +568,7 @@ impl App {
         p.galley(r.center() - g.size() / 2.0, g, BLANCO.gamma_multiply(k));
     }
 
-    // ---------------------------------------------------------------- ventanas
-
     fn ventana(&mut self, ui: &mut Ui, zona: Rect, l: &Lienzo, panel: Panel) {
-        // Detrás se sigue viendo la caja, desenfocada.
         let radio = 22.0 * l.esc * ui.ctx().pixels_per_point();
         let escena = self.escena.clone();
         ui.painter().add(PaintCallback {
@@ -666,7 +637,6 @@ impl App {
         }
     }
 
-    /// Una canción con sus botones; devuelve cuál se ha pulsado.
     fn fila(&mut self, ui: &mut Ui, l: &Lienzo, id: impl std::hash::Hash + std::fmt::Debug, c: &Cancion, extra: &str, botones: &[&str]) -> Option<usize> {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 104.0 * l.esc), Sense::hover());
         if !ui.is_rect_visible(r) {
@@ -835,7 +805,7 @@ impl App {
             }
         });
         if let Some((c, ya)) = elegida {
-            self.pedir(Cancion { de: None, ..c }, ya); // ahora la pide quien usa la app
+            self.pedir(Cancion { de: None, ..c }, ya);
         }
     }
 
@@ -878,11 +848,9 @@ impl App {
         }
     }
 
-    /// La chibi en grande, para ver cómo queda lo que se elige.
     fn probador(&mut self, ui: &mut Ui, l: &Lienzo) {
         let marco = l.r(105.0, 268.0, 1285.0, 1090.0);
         ui.painter().rect(marco, l.radio(18.0), Color32::from_rgb(255, 247, 236), Stroke::new(3.0 * l.esc, Color32::from_rgb(236, 224, 210)), StrokeKind::Inside);
-        // A tamaño normal son casi el doble de altas: se ven desde más lejos.
         let k = if self.guardado.modelo_normal { 0.68 } else { 1.0 };
         let p = |x: f32, y: f32| l.p(695.0 + (x - 695.0) * k, 1050.0 + (y - 1050.0) * k);
         for (x, y, talla) in [(795.0, 1035.0, vec2(120.0, 22.0)), (500.0, 1006.0, vec2(150.0, 20.0))] {
@@ -900,7 +868,6 @@ impl App {
         }
     }
 
-    /// Los personajes no jugables no tienen uniforme: siempre van con su ropa.
     fn con_uniforme(&self) -> bool {
         self.ficha().trajes.iter().any(|t| !t.id.starts_with("mod:"))
     }
@@ -938,7 +905,6 @@ impl App {
         });
     }
 
-    /// Los bailes de la caja, con la chibi haciendo el elegido.
     fn panel_bailes(&mut self, ui: &mut Ui, l: &Lienzo) {
         self.probador(ui, l);
         let mut elegido = None;
@@ -1172,9 +1138,6 @@ impl App {
         }
     }
 
-    // ---------------------------------------------------------------- pruebas
-
-    /// Para probar la app sin manos: `--guion archivo`, con líneas "segundo acción dato".
     pub(super) fn guion(&mut self) {
         let ahora = self.ahora();
         if self.guion.is_empty() {
@@ -1247,7 +1210,6 @@ impl App {
                     _ => Idioma::Espanol,
                 }),
                 "clic" | "doble" => {
-                    // En píxeles de la foto, como todo lo demás.
                     if let Some((x, y)) = dato.split_once(' ') {
                         let p = Lienzo::nuevo(self.ctx.content_rect()).p(x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
                         self.toques.push_back(egui::Event::PointerMoved(p));
@@ -1342,7 +1304,6 @@ impl App {
                 "fondo" if dato == "no" => self.quitar_pared(),
                 "fondo" => self.poner_pared(dato.into()),
                 "completa" => self.pantalla_completa(),
-                // Minimizada no hay nada que capturar, y egui revienta si se le pide.
                 "captura" if self.ctx.input(|i| i.viewport().minimized == Some(true)) => {
                     self.ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     println!("captura {dato}: estaba minimizada");

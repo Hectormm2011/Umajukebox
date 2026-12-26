@@ -1,6 +1,3 @@
-//! Los .zip, .7z y .rar en los que vienen los mods. Lo que interesa se saca a archivos numerados, y su ruta
-//! de dentro se da aparte: así una rara no puede escribir fuera, y tampoco importa lo larga que sea.
-
 use anyhow::{Context, Result, anyhow, bail};
 use std::{
     fs::File,
@@ -8,7 +5,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Lo que se está dispuesto a sacar de todos juntos.
 pub const TOPE: u64 = 4 << 30;
 const NO: &str = "No he podido abrir ese archivo comprimido. Descomprímelo y arrastra aquí la carpeta";
 const CLAVE: &str = "Ese archivo tiene contraseña. Descomprímelo y arrastra aquí la carpeta";
@@ -21,7 +17,6 @@ pub enum Formato {
     Rar,
 }
 
-/// Por cómo empieza, se llame como se llame.
 pub fn formato(cabeza: &[u8]) -> Option<Formato> {
     let es = |m: &[u8]| cabeza.starts_with(m);
     if es(b"PK\x03\x04") {
@@ -35,13 +30,11 @@ pub fn formato(cabeza: &[u8]) -> Option<Formato> {
     }
 }
 
-/// La segunda parte y las siguientes de un .rar partido: se leen al abrir la primera.
 pub fn es_otra_parte(nombre: &str) -> bool {
     let n = nombre.to_lowercase();
     n.strip_suffix(".rar").and_then(|n| n.rsplit_once(".part")).and_then(|(_, k)| k.parse::<u32>().ok()).is_some_and(|k| k > 1)
 }
 
-/// Lo que se le deja escribir a un archivo de dentro.
 struct Medido<'a> {
     en: File,
     queda: &'a mut u64,
@@ -62,7 +55,6 @@ impl Write for Medido<'_> {
     }
 }
 
-/// Saca a `en` los archivos cuya ruta de dentro acepte `quiero`, sin pasar de lo que `queda`.
 pub fn sacar(de: &Path, que: Formato, en: &Path, queda: &mut u64, quiero: impl Fn(&str) -> bool) -> Result<Vec<(PathBuf, String)>> {
     std::fs::create_dir_all(en)?;
     let mut l: Vec<(PathBuf, String)> = vec![];
@@ -102,7 +94,6 @@ pub fn sacar(de: &Path, que: Formato, en: &Path, queda: &mut u64, quiero: impl F
                 Ok(()) => {}
                 Err(Error::PasswordRequired | Error::MaybeBadPassword(_)) => bail!(CLAVE),
                 Err(Error::Io(e, _)) => return Err(fallo(e)),
-                // Sin la parte del cifrado, los que llevan contraseña dicen que no conocen ese método.
                 Err(Error::UnsupportedCompressionMethod(m)) if m.contains("AES") => bail!(CLAVE),
                 Err(e) => return Err(anyhow!("{e}").context(NO)),
             }
@@ -132,7 +123,6 @@ fn fallo(e: io::Error) -> anyhow::Error {
     if e.kind() == io::ErrorKind::FileTooLarge { anyhow!(GRANDE) } else { anyhow!(e).context(NO) }
 }
 
-/// Los primeros bytes de un archivo: casi todo se conoce por ellos.
 pub fn cabeza(ruta: &Path) -> Vec<u8> {
     let mut b = vec![];
     let _ = File::open(ruta).and_then(|f| f.take(16).read_to_end(&mut b));

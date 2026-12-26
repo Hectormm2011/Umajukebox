@@ -1,5 +1,3 @@
-//! Carátulas: se piden por su dirección, se descargan en segundo plano y se recuerdan.
-
 use crate::{locales, red};
 use anyhow::{Context, Result};
 use egui::{ColorImage, TextureFilter, TextureHandle, TextureOptions};
@@ -17,7 +15,6 @@ enum Estado {
 
 type Pedido = (String, Option<Arc<Vec<u8>>>);
 
-/// Las que solo salen pequeñas se guardan aparte, con este prefijo.
 const MINI: &str = "mini:";
 
 pub struct Imagenes {
@@ -34,7 +31,6 @@ fn abrir(modelos: &Path, clave: &str, datos: Option<Arc<Vec<u8>>>) -> Result<Col
     } else if let Some(ruta) = clave.strip_prefix("archivo:") {
         locales::portada(Path::new(ruta))?
     } else if let Some((juego, id)) = clave.strip_prefix("juego:").and_then(|c| c.split_once('/')) {
-        // Si solo queda sacado el otro juego, vale su carátula.
         let id: u32 = id.parse()?;
         let de = |j: &str| std::fs::read(modelos.join(j).join(format!("jukebox/canciones/{id}.png")));
         de(if juego == "jp" { "jp" } else { "global" }).or_else(|_| de("jp")).or_else(|_| de("global"))?
@@ -44,14 +40,12 @@ fn abrir(modelos: &Path, clave: &str, datos: Option<Arc<Vec<u8>>>) -> Result<Col
         red::descargar(clave)?
     };
     let i = image::load_from_memory(&b).context("imagen dañada")?;
-    // Recorte cuadrado, como las carátulas del juego (las miniaturas de vídeo son anchas).
     let l = i.width().min(i.height());
     let i = i.crop_imm((i.width() - l) / 2, (i.height() - l) / 2, l, l);
     let i = if l > lado { i.resize(lado, lado, image::imageops::FilterType::Triangle) } else { i }.to_rgba8();
     Ok(ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i))
 }
 
-/// La imagen de fondo, como mucho del tamaño de una pantalla grande.
 pub fn pared(ruta: &Path) -> Result<ColorImage> {
     let i = image::load_from_memory(&std::fs::read(ruta)?).context("no es una imagen que sepa abrir")?;
     let i = if i.width() > 2560 || i.height() > 2560 { i.resize(2560, 2560, image::imageops::FilterType::Triangle) } else { i }.to_rgba8();
@@ -81,7 +75,6 @@ impl Imagenes {
 
     pub fn recibir(&mut self) {
         let ahora = self.ctx.input(|i| i.time);
-        // Pocas por fotograma: subirlas todas a la vez a la tarjeta gráfica se nota.
         for _ in 0..2 {
             let Ok((clave, r)) = self.llegadas.try_recv() else { break };
             let suave = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
@@ -92,7 +85,6 @@ impl Imagenes {
             self.guardadas.insert(clave, (e, ahora));
             self.ctx.request_repaint();
         }
-        // Las que llevan más tiempo sin verse dejan sitio (cada una ocupa entre 0,3 y 1,4 MB).
         if self.guardadas.len() > 300 {
             self.guardadas.retain(|_, (e, visto)| matches!(e, Estado::Pedida) || ahora - *visto < 30.0);
         }
@@ -111,11 +103,9 @@ impl Imagenes {
         if let Estado::Lista(t) = e { Some(t.clone()) } else { None }
     }
 
-    /// La carátula, en grande o en miniatura. Mientras llega la que toca, vale la otra.
     pub fn ver(&mut self, clave: Option<&str>, grande: bool) -> Option<TextureHandle> {
         let clave = clave?;
         let ahora = self.ctx.input(|i| i.time);
-        // Las de memoria llegan por aportar(): aquí no hay de dónde sacarlas.
         if clave.starts_with("memoria:") {
             return self.lista(clave, ahora);
         }

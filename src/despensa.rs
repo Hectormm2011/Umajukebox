@@ -1,6 +1,3 @@
-//! Los personajes se sacan del juego cuando hacen falta, no todos de golpe. Lo hace el extractor, que se
-//! queda abierto un rato por si se piden más, y los últimos se guardan en `modelos/cache`.
-
 use crate::preparar::{Grupo, extractor};
 use anyhow::{Context, Result, bail};
 use std::{
@@ -12,15 +9,12 @@ use std::{
     time::SystemTime,
 };
 
-/// Lo que puede ocupar la caché: unos 100 modelos.
 const TOPE: u64 = 200 << 20;
-/// Segundos sin pedirle nada tras los que el extractor se cierra: abierto gasta unos 300 MB de memoria.
 const OCIOSO: &str = "60";
 
 pub struct Despensa {
     base: PathBuf,
     ayudante: Mutex<Option<Ayudante>>,
-    /// El último cambio de personaje: lo que se pidió para los de antes ya no interesa.
     pub ultima: AtomicU32,
 }
 
@@ -37,7 +31,6 @@ pub fn cache(base: &Path) -> PathBuf {
 
 impl Despensa {
     pub fn nueva(base: &Path) -> Self {
-        // Otra versión puede sacarlos de otra manera.
         let (d, v) = (cache(base), env!("CARGO_PKG_VERSION"));
         if std::fs::read_to_string(d.join("version")).ok().as_deref() != Some(v) {
             let _ = std::fs::remove_dir_all(&d);
@@ -46,15 +39,11 @@ impl Despensa {
         Self { base: base.into(), ayudante: Mutex::default(), ultima: AtomicU32::new(0) }
     }
 
-    /// El .glb de `cual` («chibis/1001», «trajes/1001_30»…). Puede tardar unos segundos: mejor en otro hilo.
-    /// `juego` es la carpeta de sus datos, y `vez`, para qué cambio de personaje es.
     pub fn traer(&self, region: &str, juego: &str, cual: &str, vez: u32) -> Result<PathBuf> {
         self.traer_con(region, juego, cual, vez, &[])
     }
 
-    /// Lo mismo, cambiando antes algunos archivos del juego por los de un mod: (el del juego, el suyo).
     pub fn traer_con(&self, region: &str, juego: &str, cual: &str, vez: u32, mods: &[(String, PathBuf)]) -> Result<PathBuf> {
-        // Con otros archivos es otro modelo, que se guarda aparte.
         let (carpeta, nombre) = cual.split_once('/').unwrap_or(("", cual));
         let como = if mods.is_empty() {
             nombre.to_owned()
@@ -75,17 +64,16 @@ impl Despensa {
         let archivo = if cual.starts_with("letras/") { format!("{cual}.json") } else { format!("{cual}.glb") };
         let entero = self.base.join("modelos").join(region).join("jukebox").join(&archivo);
         if mods.is_empty() && entero.exists() {
-            return Ok(entero); // sacado aparte, con `--tipo jukebox`
+            return Ok(entero);
         }
         let ruta = cache(&self.base).join(region).join(&archivo);
-        // Se quitan antes los que llevan más sin usarse: hay que apuntar que este se ha usado.
         let guardado = || std::fs::File::options().write(true).open(&ruta).map(|f| f.set_modified(SystemTime::now())).is_ok();
         if guardado() {
             return Ok(ruta);
         }
         let mut a = self.ayudante.lock().unwrap_or_else(|e| e.into_inner());
         if guardado() {
-            return Ok(ruta); // lo acaba de traer otro
+            return Ok(ruta);
         }
         if archivo.ends_with(".glb") && self.ultima.load(Ordering::Relaxed) != vez {
             bail!("ya no hace falta");
@@ -95,11 +83,9 @@ impl Despensa {
         Ok(ruta)
     }
 
-    /// A qué archivo del juego sustituye el de un mod.
     pub fn identificar(&self, region: &str, juego: &str, l: &[(PathBuf, String)]) -> Result<Vec<Option<String>>> {
         let mut a = self.ayudante.lock().unwrap_or_else(|e| e.into_inner());
         let mut r = vec![];
-        // De pocos en pocos: así ninguna línea es enorme.
         for l in l.chunks(200) {
             let r1 = self.preguntar(&mut a, region, juego, &format!("mods\t{}", serde_json::to_string(l)?))?;
             r.extend(serde_json::from_str::<Vec<Option<String>>>(&r1).context("No he podido leer los modelos del juego")?);
@@ -115,7 +101,6 @@ impl Despensa {
             match a.as_mut().unwrap().pedir(pedido) {
                 Ok(r) if r.starts_with("@ok") => return Ok(r[3..].trim().into()),
                 Ok(r) => bail!("No he podido sacarlo del juego: {}", r.trim_start_matches("@no ")),
-                // Se cierra solo si pasa un rato sin nada que hacer: se abre otro.
                 Err(e) => {
                     *a = None;
                     if intento == 1 {
@@ -152,7 +137,6 @@ impl Ayudante {
     }
 }
 
-/// Borra los más antiguos hasta que lo que queda cabe en `tope`.
 fn hacer_sitio(cache: &Path, tope: u64) {
     let hijos = |d: PathBuf| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path());
     let mut l: Vec<_> = hijos(cache.into())

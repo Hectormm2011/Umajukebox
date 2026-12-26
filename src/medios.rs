@@ -1,6 +1,3 @@
-//! Lo que suena en cualquier programa (Spotify, el navegador, VLC...) según Windows:
-//! los mismos datos y controles que salen al subir el volumen con las teclas.
-
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     sync::{
@@ -37,7 +34,6 @@ pub enum Mando {
     Ir(f32),
 }
 
-/// El identificador que da Windows no está pensado para leerse.
 pub fn nombre_app(id: &str) -> String {
     let bajo = id.to_lowercase();
     for (clave, nombre) in [
@@ -63,7 +59,6 @@ pub fn nombre_app(id: &str) -> String {
     corto.trim_end_matches(".exe").trim_end_matches(".EXE").to_owned()
 }
 
-/// Si está abierta nuestra ventana de YouTube Music, que Windows ve como un programa más.
 pub static VENTANA_PROPIA: AtomicBool = AtomicBool::new(false);
 
 fn propia(id: &str) -> bool {
@@ -107,7 +102,6 @@ fn leer(s: &Sesion, anterior: Option<&Externo>) -> windows::core::Result<Externo
         let seg = |d: windows::Foundation::TimeSpan| d.Duration as f32 / 1e7;
         e.duracion = t.EndTime().map(seg).unwrap_or(0.0);
         e.segundo = t.Position().map(seg).unwrap_or(0.0);
-        // Windows solo apunta la posición de vez en cuando: se le suma lo pasado desde entonces.
         if e.sonando && let Ok(u) = t.LastUpdatedTime() && u.UniversalTime > 0 {
             let ahora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
             let desde_1601 = ahora.as_secs_f64() + 11_644_473_600.0;
@@ -129,7 +123,6 @@ fn leer(s: &Sesion, anterior: Option<&Externo>) -> windows::core::Result<Externo
     Ok(e)
 }
 
-/// Un hilo que mira qué suena y obedece a los mandos.
 pub fn vigilar(ctx: egui::Context) -> (mpsc::Receiver<Option<Externo>>, mpsc::Sender<Mando>) {
     let (avisos, recibe) = mpsc::channel();
     let (manda, mandos) = mpsc::channel::<Mando>();

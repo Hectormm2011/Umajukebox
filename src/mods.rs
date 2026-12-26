@@ -1,6 +1,3 @@
-//! Lo que añade la persona: modelos suyos (.glb, .vrm) y archivos del juego modificados. Cada mod tiene su
-//! carpeta en `datos/mods`, con una copia de los archivos y un `mod.json`.
-
 use crate::comprimidos::{self, TOPE, cabeza};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -11,7 +8,6 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-/// Los personajes de los mods se numeran a partir de aquí: los del juego no llegan ni de lejos.
 pub const PRIMERO: u32 = 1_000_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -28,12 +24,9 @@ pub struct Mod {
     pub nombre: String,
     pub activo: bool,
     pub uso: Uso,
-    /// De quién es el traje, o a quién sustituye.
     pub uma: u32,
     pub escala: f32,
-    /// El archivo de un modelo propio.
     pub modelo: Option<String>,
-    /// Archivo → el del juego al que sustituye.
     pub piezas: BTreeMap<String, String>,
     #[serde(skip)]
     pub carpeta: PathBuf,
@@ -45,7 +38,6 @@ impl Default for Mod {
     }
 }
 
-/// El personaje de un archivo del juego y su traje: «…/bdy1017_00/…» es el 1017 con el 00.
 pub fn de_quien(asset: &str) -> Option<(u32, String)> {
     let n = asset.rsplit('/').next()?;
     let n = n.trim_start_matches("pfb_").trim_start_matches("tex_").trim_start_matches("mtl_");
@@ -61,12 +53,10 @@ impl Mod {
         self.carpeta.file_name().unwrap_or_default().to_string_lossy().into_owned()
     }
 
-    /// Cómo se llama su traje en la app.
     pub fn traje(&self) -> String {
         format!("mod:{}", self.clave())
     }
 
-    /// El número de su personaje.
     pub fn id(&self) -> u32 {
         let mut h = DefaultHasher::new();
         self.clave().hash(&mut h);
@@ -77,7 +67,6 @@ impl Mod {
         self.modelo.as_ref().map(|m| self.carpeta.join(m))
     }
 
-    /// El cuerpo que trae, si lo trae: el único que puede ser un traje aparte. `true` si es de chibi.
     pub fn cuerpo(&self) -> Option<(bool, u32, String)> {
         self.cuerpos().next()
     }
@@ -91,23 +80,19 @@ impl Mod {
         })
     }
 
-    /// Los trajes que cambia de un personaje: para verlo tiene que llevar uno de ellos.
     pub fn trajes_de(&self, id: u32) -> Vec<String> {
         let de_cuerpo = |a: &&String| ["bdy", "mbdy"].iter().any(|x| ultimo(a).split_once('_').is_some_and(|n| n.1.starts_with(x)));
         self.piezas.values().filter(de_cuerpo).filter_map(|a| de_quien(a)).filter(|x| x.0 == id).map(|x| x.1).collect()
     }
 
-    /// Cuántos personajes cambia, sin contar lo que comparten todos.
     pub fn cuantos(&self) -> usize {
         self.piezas.values().filter_map(|a| de_quien(a)).map(|x| x.0).filter(|n| *n >= 1000).collect::<std::collections::BTreeSet<_>>().len()
     }
 
-    /// Alguno de los que cambia, para verlo.
     pub fn alguno(&self) -> Option<u32> {
         self.piezas.values().filter_map(|a| de_quien(a)).map(|x| x.0).find(|n| *n >= 1000)
     }
 
-    /// Los archivos con los que cambiar los del juego al sacar el personaje `id`: suyos, o de los que comparten todas.
     pub fn piezas_para(&self, id: u32) -> impl Iterator<Item = (String, PathBuf)> + '_ {
         self.piezas.iter().filter(move |(_, a)| de_quien(a).is_none_or(|(n, _)| n == id || n < 1000)).map(|(f, a)| (a.clone(), self.carpeta.join(f)))
     }
@@ -132,22 +117,16 @@ pub fn leer(carpeta: &Path) -> Vec<Mod> {
     l
 }
 
-/// Un archivo de los que se añaden: dónde está y cuál era su ruta dentro de lo que se ha añadido.
 struct Suelto {
     en: PathBuf,
     ruta: String,
 }
 
-/// Lo que se dice de un archivo del juego para saber cuál es: dónde está y su ruta dentro del mod.
 pub type Pieza = (PathBuf, String);
 
-/// Las carpetas que traen copias de los originales o capturas.
 const SOBRAN: [&str; 4] = ["backup", "preview", "previews", "__macosx"];
-/// Donde los cargadores de mods apuntan cómo se llama cada uno.
 const FICHAS: [&str; 7] = ["umml-mod.json", "setting.json", "settings.json", "setting.yml", "setting.yaml", "meta.json", "modinfo.json"];
-/// A partir de cuántos personajes un mod es una colección, que va entera en uno.
 const COLECCION: usize = 4;
-/// Para no recorrer un disco entero si se suelta la carpeta que no es.
 const MUCHOS: usize = 30_000;
 
 fn ultimo(ruta: &str) -> &str {
@@ -162,8 +141,6 @@ fn es_modelo(nombre: &str, b: &[u8]) -> bool {
     b.starts_with(b"glTF") && [".glb", ".vrm"].iter().any(|e| nombre.to_lowercase().ends_with(e))
 }
 
-/// Una textura de un personaje guardada como imagen: «tex_bdy1017_00_diff.png». Van dentro de otros archivos
-/// del juego, así que se cambian por su nombre.
 pub fn es_imagen(f: &Path) -> bool {
     imagen(&f.file_name().unwrap_or_default().to_string_lossy()).is_some()
 }
@@ -176,17 +153,14 @@ fn imagen(nombre: &str) -> Option<String> {
         .then(|| format!("{IMAGEN}{n}"))
 }
 
-/// Delante del nombre de una textura que se cambia por una imagen.
 const IMAGEN: &str = "imagen/";
 
-/// Si es de los que se usan: de los personajes, y no lo que llevan en la mano ni las texturas de cuando llueve.
 fn sirve(asset: &str) -> bool {
     let Some(i) = asset.find("3d/chara/") else { return asset.starts_with(IMAGEN) };
     let de = asset[i + 9..].split('/').next().unwrap_or_default();
     !["prop", "toonprop", "richprop", "sweat"].contains(&de) && !asset.ends_with("_wet") && !asset.ends_with("dirt")
 }
 
-/// Si una carpeta parece de un mod, para distinguirla de una de canciones.
 pub fn es_carpeta_de_mod(d: &Path) -> bool {
     let nombre = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
     let suyo = |n: &str| ["assets", "3d", "sourceresources", "edittexture"].contains(&n) || FICHAS.contains(&n);
@@ -196,8 +170,6 @@ pub fn es_carpeta_de_mod(d: &Path) -> bool {
     suyo(&nombre(d)) || l.iter().any(|p| vale(p)) || l.iter().filter(|p| p.is_dir()).take(20).any(|p| dentro(p).iter().any(|p| vale(p)))
 }
 
-/// Copia lo que haya en `rutas` (archivos, carpetas, .zip, .7z o .rar). `identificar` dice a qué archivos del juego
-/// sustituyen otros.
 pub fn anadir(mods: &Path, rutas: Vec<PathBuf>, identificar: impl Fn(&[Pieza]) -> Result<Vec<Option<String>>>) -> Result<Vec<Mod>> {
     static VEZ: AtomicU32 = AtomicU32::new(0);
     let aparte = mods.join(format!(".nuevo{}-{}", std::process::id(), VEZ.fetch_add(1, Ordering::Relaxed)));
@@ -208,14 +180,12 @@ pub fn anadir(mods: &Path, rutas: Vec<PathBuf>, identificar: impl Fn(&[Pieza]) -
     r
 }
 
-/// Todos los archivos que hay, también los de los comprimidos que haya dentro de otros.
 fn juntar(aparte: &Path, rutas: Vec<PathBuf>) -> Result<Vec<Suelto>> {
     let nombre = |r: &Path| r.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let mut pendientes: Vec<(PathBuf, String, usize)> = rutas
         .into_iter()
         .map(|r| {
             let n = nombre(&r);
-            // «assets» no dice de quién es: el nombre del mod es el de la carpeta que la tiene.
             let n = match r.parent().map(nombre) {
                 Some(p) if r.is_dir() && !p.is_empty() && ["assets", "3d", "sourceresources"].contains(&n.to_lowercase().as_str()) => format!("{p}/{n}"),
                 _ => n,
@@ -231,14 +201,12 @@ fn juntar(aparte: &Path, rutas: Vec<PathBuf>) -> Result<Vec<Suelto>> {
                 pendientes.extend(std::fs::read_dir(&r)?.flatten().map(|e| (e.path(), format!("{ruta}/{}", e.file_name().to_string_lossy()), hondo + 1)));
             }
         } else if let Some(f) = comprimidos::formato(&cabeza(&r)) {
-            // Uno dentro de otro, y de otro… no es un mod.
             if comprimidos::es_otra_parte(ultimo(&ruta)) || hondo > 32 {
                 continue;
             }
             sacados += 1;
             match comprimidos::sacar(&r, f, &aparte.join(sacados.to_string()), &mut queda, |x| !sobra(&x.replace('\\', "/"))) {
                 Ok(d) => pendientes.extend(d.into_iter().map(|(r, x)| {
-                    // Algunos ponen «./» delante de todo.
                     let x: Vec<&str> = x.split('/').filter(|c| !["", ".", ".."].contains(c)).collect();
                     (r, format!("{}/{}", sin_extension(&ruta), x.join("/")), hondo + 16)
                 })),
@@ -250,7 +218,6 @@ fn juntar(aparte: &Path, rutas: Vec<PathBuf>) -> Result<Vec<Suelto>> {
         }
         ensure!(l.len() + pendientes.len() < MUCHOS, "Ahí hay demasiados archivos: añade solo la carpeta del mod");
     }
-    // Con lo demás aún puede haber algún mod.
     if let Some(e) = fallo && l.is_empty() {
         return Err(e);
     }
@@ -258,13 +225,10 @@ fn juntar(aparte: &Path, rutas: Vec<PathBuf>) -> Result<Vec<Suelto>> {
     Ok(l)
 }
 
-/// Lo que cuenta de un mod la ficha que lleva: cómo se llama y qué se puede elegir en él.
 #[derive(Default)]
 struct Ficha {
     nombre: Option<String>,
-    /// Los archivos de cada opción que no va puesta de fábrica, y cómo se llama.
     aparte: Vec<(String, Vec<String>)>,
-    /// Los de las que sí.
     puestas: Vec<String>,
 }
 
@@ -284,7 +248,6 @@ impl Ficha {
         let lista = |v: &serde_json::Value| v.as_array().cloned().unwrap_or_default();
         for g in lista(&v["option_groups"]) {
             let opciones = lista(&g["choices"]);
-            // La de fábrica viene por su nombre, o en una lista si pueden ser varias.
             let mut de_fabrica: Vec<String> = match &g["default"] {
                 serde_json::Value::Array(l) => l.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
                 d => d.as_str().map(str::to_owned).into_iter().collect(),
@@ -305,7 +268,6 @@ impl Ficha {
         f
     }
 
-    /// En qué opción de las que no van puestas está ese archivo, si está en alguna.
     fn opcion(&self, ruta: &str) -> Option<&str> {
         let ruta = ruta.to_lowercase();
         let corta = ruta.strip_prefix("assets/").unwrap_or(&ruta);
@@ -317,7 +279,6 @@ impl Ficha {
     }
 }
 
-/// Si una ruta es de las de un patrón: `*` es cualquier cosa sin salir de la carpeta, `**` también saliendo, y `?` una letra.
 fn casa(patron: &str, ruta: &str) -> bool {
     fn va(p: &[u8], r: &[u8]) -> bool {
         match p {
@@ -332,21 +293,16 @@ fn casa(patron: &str, ruta: &str) -> bool {
     patron.matches('*').count() < 8 && va(patron.as_bytes(), ruta.as_bytes())
 }
 
-/// Las piezas de un mod, según van apareciendo.
 struct Grupo {
-    /// De qué carpeta son.
     raiz: String,
     nombre: String,
-    /// La opción o la variante, si no es la que va puesta.
     variante: Option<String>,
     uma: u32,
-    /// Archivo → el del juego al que sustituye.
     piezas: Vec<(PathBuf, String, String)>,
 }
 
 fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: impl Fn(&[Pieza]) -> Result<Vec<Option<String>>>) -> Result<Vec<Mod>> {
     let mut fichas: BTreeMap<String, Ficha> = BTreeMap::new();
-    // La primera de la lista es la que más cuenta.
     for f in FICHAS {
         for a in &archivos {
             if let Some((d, n)) = a.ruta.rsplit_once('/') && n.eq_ignore_ascii_case(f) {
@@ -354,7 +310,6 @@ fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: 
             }
         }
     }
-    // La carpeta del mod: la que tiene la ficha, la que tiene «assets» o, si no, la de más afuera.
     let raiz = |ruta: &str| -> String {
         let mut d = ruta;
         while let Some((x, _)) = d.rsplit_once('/') {
@@ -392,11 +347,9 @@ fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: 
         let dentro = a.ruta.strip_prefix(raiz.as_str()).unwrap_or(&a.ruta).trim_start_matches('/');
         let ficha = fichas.get(&raiz);
         let mut variante = ficha.and_then(|f| f.opcion(dentro)).map(str::to_owned);
-        // Lo que comparten todas va junto.
         let uma = de_quien(&asset).map_or(0, |x| if x.0 < 1000 { 0 } else { x.0 });
         let buscar = |v: &Option<String>, grupos: &[Grupo]| grupos.iter().position(|g| g.raiz == raiz && g.uma == uma && g.variante == *v);
         let mut i = buscar(&variante, &grupos);
-        // Dos para lo mismo son dos versiones del mod, en dos carpetas.
         if i.is_some_and(|i| grupos[i].piezas.iter().any(|p| p.2 == asset)) {
             let d = dentro.rsplit_once('/').map_or(ultimo(&a.ruta), |x| x.0);
             let d = d.split('/').find(|c| !c.eq_ignore_ascii_case("assets")).unwrap_or(d);
@@ -408,7 +361,6 @@ fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: 
         }
         let i = i.unwrap_or_else(|| {
             let nombre = ficha.and_then(|f| f.nombre.clone()).unwrap_or_else(|| match ultimo(&raiz) {
-                // Archivos sueltos: si se llaman con el código del juego, mejor lo que son.
                 "" => {
                     let n = sin_extension(&a.ruta);
                     if n.len() == 32 && n.chars().all(|c| c.is_ascii_alphanumeric()) { ultimo(&asset).into() } else { n.into() }
@@ -420,7 +372,6 @@ fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: 
         });
         grupos[i].piezas.push((a.en, ultimo(&a.ruta).into(), asset));
     }
-    // Las colecciones, en un solo mod: con cien trajes sueltos no habría quien se aclarase.
     let mut juntos: Vec<Grupo> = vec![];
     let cuantas = |g: &Grupo| grupos.iter().filter(|x| x.raiz == g.raiz && x.variante == g.variante).count();
     let coleccion: Vec<bool> = grupos.iter().map(|g| cuantas(g) > COLECCION).collect();
@@ -431,12 +382,10 @@ fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: 
         }
     }
     for mut g in juntos {
-        // De los sueltos, el que mejor dice qué es: el cuerpo, o el modelo que haya.
         if g.raiz.is_empty() && let Some(p) = ["pfb_bdy", "pfb_mbdy", "pfb_"].iter().find_map(|x| g.piezas.iter().find(|p| ultimo(&p.2).starts_with(x))) {
             g.nombre = ultimo(&p.2).into();
         }
         let nombre = g.variante.as_ref().map_or(g.nombre.clone(), |v| format!("{} ({v})", g.nombre));
-        // Las otras versiones, apagadas: puestas a la vez se pisarían.
         let mut m = Mod { nombre, uma: g.uma, uso: Uso::Sustituir, activo: g.variante.is_none(), ..Default::default() };
         let mut l = vec![];
         for (en, archivo, asset) in g.piezas {
@@ -446,7 +395,6 @@ fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: 
             m.piezas.insert(archivo.clone(), asset);
             l.push((en, archivo));
         }
-        // Con varios cuerpos no sería un traje, sino varios.
         if m.uma > 0 && m.cuerpos().count() == 1 {
             m.uso = Uso::Traje;
         }
@@ -461,7 +409,6 @@ fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: 
         std::fs::create_dir_all(&m.carpeta)?;
         for (a, como) in l {
             let en = m.carpeta.join(como);
-            // Lo descomprimido ya es una copia.
             if !(a.starts_with(aparte) && std::fs::rename(&a, &en).is_ok()) {
                 std::fs::copy(&a, en).context("No he podido guardar el mod")?;
             }
@@ -501,7 +448,6 @@ mod pruebas {
         w.finish().unwrap();
     }
 
-    /// Como lo haría el extractor, por el final de la ruta.
     fn conocer(l: &[Pieza]) -> Result<Vec<Option<String>>> {
         Ok(l.iter()
             .map(|(_, r)| {
@@ -560,13 +506,11 @@ mod pruebas {
         let r = anadir(&d.join("mods"), vec![m.clone()], conocer).unwrap();
         assert_eq!((r.len(), r[0].uso, r[0].uma, r[0].cuantos(), r[0].piezas.len()), (1, Uso::Sustituir, 0, 6, 7));
         assert_eq!(r[0].piezas_para(1003).count(), 2);
-        // Dos versiones de lo mismo: la segunda, apagada.
         std::fs::remove_dir_all(&m).unwrap();
         pon("con lazo/pfb_bdy1001_00".into());
         pon("sin lazo/pfb_bdy1001_00".into());
         let r = anadir(&d.join("mods"), vec![m.clone()], conocer).unwrap();
         assert_eq!(r.iter().map(|m| (m.nombre.as_str(), m.activo)).collect::<Vec<_>>(), [("Muchas", true), ("Muchas (sin lazo)", false)]);
-        // Las opciones de umml-mod.json.
         std::fs::remove_dir_all(&m).unwrap();
         pon("assets/base/pfb_chr1001_00".into());
         pon("assets/rojo/pfb_bdy1001_00".into());

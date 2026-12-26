@@ -1,6 +1,3 @@
-//! La música del juego, leída directamente de sus archivos: CRI HCA 2.0 y 3.0 dentro de un .awb.
-//! Se descodifica según suena, trama a trama (1024 muestras), así que no hace falta guardarla en otro formato.
-
 use anyhow::{Context, Result, bail, ensure};
 use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
 use std::{f32::consts::PI, path::Path, sync::{Arc, LazyLock}, time::Duration};
@@ -8,7 +5,6 @@ use std::{f32::consts::PI, path::Path, sync::{Arc, LazyLock}, time::Duration};
 const CLAVE: u64 = 75923756697503;
 const TRAMA: usize = 1024;
 const BITS: [usize; 16] = [0, 2, 3, 3, 4, 4, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-/// Primera mitad de la ventana de la transformada; la otra se deduce, porque los cuadrados suman 1.
 #[rustfmt::skip]
 const VENTANA: [f32; 64] = [
     0.0006905341, 0.00197623, 0.003673861, 0.005724241, 0.008096701, 0.0107732, 0.0137425, 0.0169979,
@@ -25,7 +21,6 @@ struct Tablas {
     escala: [f32; 64],
     paso: [f32; 16],
     resolucion: [u8; 66],
-    /// Los coeficientes pequeños van con códigos de longitud variable: [resolución][bits leídos] -> (longitud, valor)
     codigos: [[(u8, i8); 16]; 8],
     ventana: [f32; 128],
     dct: Vec<[f32; 128]>,
@@ -87,7 +82,6 @@ fn descifrado(clave: u64) -> [u8; 256] {
     t
 }
 
-/// Lee bits de una trama; más allá del final, ceros.
 struct Bits<'a> {
     d: &'a [u8],
     pos: usize,
@@ -103,13 +97,12 @@ impl Bits<'_> {
 }
 
 struct Cancion {
-    datos: Vec<u8>, // ya descifrados, solo las tramas
+    datos: Vec<u8>,
     version: u16,
     hz: u32,
     tramas: usize,
     tam: usize,
     retraso: usize,
-    /// Muestras por canal, sin el relleno de los extremos.
     largo: usize,
     res: (i32, i32),
     bandas: usize,
@@ -117,7 +110,6 @@ struct Cancion {
     estereo: usize,
 }
 
-/// Lo que cada trama le deja a la siguiente.
 type Cola = [[f32; 128]; 2];
 
 impl Cancion {
@@ -164,7 +156,6 @@ impl Cancion {
         Ok(Self { datos, version, hz, tramas, tam, retraso, largo, res: (res_min as i32, res_max as i32), bandas: bandas as usize, base: base as usize, estereo: estereo as usize })
     }
 
-    /// Descodifica la trama `t` en `salida` (izquierda y derecha alternadas).
     fn trama(&self, t: usize, cola: &mut Cola, salida: &mut [f32]) -> Result<()> {
         let tb = &*TABLAS;
         let mut b = Bits { d: &self.datos[t * self.tam..(t + 1) * self.tam], pos: 16 };
@@ -246,7 +237,6 @@ impl Cancion {
         }
         ensure!(b.pos <= self.tam * 8 - 16, "trama estropeada (se pasa de largo)");
 
-        // Las bandas sin sitio para sus coeficientes se rellenan con otros de la misma trama, a su volumen.
         if self.res.0 == 0 {
             let mut azar = (t as u32).wrapping_mul(0x9E37_79B9) | 1;
             for c in 0..2 {
@@ -297,10 +287,7 @@ impl Cancion {
         Ok(())
     }
 
-    /// Cuánto hay que subirla: en el juego van muy bajas. Mide el volumen como los servicios de música
-    /// (EBU R128) y la deja a -14 LUFS, sin pasarse de pico.
     fn ganancia(&self) -> Result<f32> {
-        // Los dos filtros que imitan el oído, para cualquier frecuencia de muestreo.
         let filtro = |f: f32, q: f32, alto: Option<f32>| -> [f64; 5] {
             let k = (PI * f / self.hz as f32).tan() as f64;
             let q = q as f64;
@@ -352,26 +339,21 @@ impl Cancion {
     }
 }
 
-/// Lo que dura, sin leer más que el principio.
 pub fn duracion(ruta: &Path) -> Result<f32> {
     let c = Cancion::leer(ruta, true)?;
     Ok(c.largo as f32 / c.hz as f32)
 }
 
-/// Una canción lista para sonar.
 pub struct Musica {
     c: Arc<Cancion>,
     ganancia: f32,
     cola: Cola,
     trama: Vec<f32>,
-    /// La siguiente que toca descodificar.
     cual: usize,
-    /// Por dónde va, contando los dos canales y desde la primera trama.
     pos: usize,
 }
 
 impl Musica {
-    /// Tarda un poco, porque mide el volumen de la canción entera: mejor en otro hilo.
     pub fn abrir(ruta: &Path) -> Result<Self> {
         let c = Cancion::leer(ruta, false)?;
         let ganancia = c.ganancia()?;
@@ -382,7 +364,6 @@ impl Musica {
     }
 
     fn ir(&mut self, pos: usize) {
-        // Desde la trama de antes: cada una necesita la cola de la anterior.
         self.pos = pos;
         self.cual = (pos / (TRAMA * 2)).saturating_sub(1);
         self.cola = [[0.0; 128]; 2];
@@ -443,7 +424,6 @@ impl Source for Musica {
 mod pruebas {
     use super::*;
 
-    /// Contra lo que sacaba el extractor (`modelos/musica`), con la lista «id<tab>archivo» de la variable LISTA.
     #[test]
     #[ignore = "necesita el juego y modelos/musica"]
     fn suena_igual_que_antes() {

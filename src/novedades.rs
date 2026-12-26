@@ -1,19 +1,15 @@
-//! Las versiones nuevas: se publican en GitHub, y la app instalada se actualiza con el .msi de allí.
-
 use crate::red::WEB;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{io::{Read, Write}, os::windows::process::CommandExt, path::{Path, PathBuf}, time::Duration};
 
-/// «usuario/repositorio». Vacío: la app no busca versiones.
 pub const REPO: &str = "Hectormm2011/Umajukebox";
 const TOPE: u64 = 500 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Nueva {
     pub version: String,
-    /// La página donde se cuenta qué trae.
     pub pagina: String,
     msi: String,
     sha256: String,
@@ -25,14 +21,13 @@ fn numeros(v: &str) -> Option<[u32; 3]> {
     l.next().is_none().then_some(r)
 }
 
-/// La última publicada, si es más nueva que esta.
 pub fn mirar() -> Result<Option<Nueva>> {
     if REPO.is_empty() {
         return Ok(None);
     }
     let mut r = WEB.get(format!("https://api.github.com/repos/{REPO}/releases/latest")).header("Accept", "application/vnd.github+json").call()?;
     if r.status().as_u16() == 404 {
-        return Ok(None); // todavía no hay ninguna
+        return Ok(None);
     }
     ensure!(r.status().is_success(), "GitHub respondió {}", r.status().as_u16());
     Ok(leer(&r.body_mut().read_json()?, REPO, env!("CARGO_PKG_VERSION")))
@@ -46,12 +41,10 @@ fn leer(v: &Value, repo: &str, esta: &str) -> Option<Nueva> {
     let a = v["assets"].as_array()?.iter().find(|a| a["name"].as_str().is_some_and(|n| n.to_lowercase().ends_with(".msi")))?;
     let msi = a["browser_download_url"].as_str()?.to_owned();
     let sha256 = a["digest"].as_str()?.strip_prefix("sha256:")?.to_lowercase();
-    // Solo de su sitio, y solo si se puede comprobar.
     let bien = msi.starts_with(&format!("https://github.com/{repo}/releases/download/")) && sha256.len() == 64;
     bien.then(|| Nueva { pagina: format!("https://github.com/{repo}/releases/tag/{}", v["tag_name"].as_str().unwrap()), version, msi, sha256 })
 }
 
-/// Baja el instalador y comprueba que es el publicado. `avance`: de 0 a 1.
 pub fn bajar(n: &Nueva, avance: impl Fn(f32)) -> Result<PathBuf> {
     bajar_a(&n.msi, &n.sha256, &std::env::temp_dir().join("umajukebox-actualizar"), avance)
 }
@@ -85,7 +78,6 @@ fn bajar_a(url: &str, sha256: &str, carpeta: &Path, avance: impl Fn(f32)) -> Res
     Ok(ruta)
 }
 
-/// Cuando esta app se cierre, instala la nueva, que al acabar se abre sola.
 pub fn instalar(msi: &Path) -> Result<()> {
     const SIN_CONSOLA: u32 = 0x0800_0000;
     let ruta = msi.to_string_lossy().replace('\'', "''");
@@ -138,7 +130,6 @@ mod pruebas {
         std::fs::remove_dir_all(d).unwrap();
     }
 
-    /// Instala de verdad: INSTALADOR es la ruta del .msi.
     #[test]
     #[ignore]
     fn abre_el_instalador() {

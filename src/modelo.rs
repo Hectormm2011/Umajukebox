@@ -1,5 +1,3 @@
-//! Lee los .glb de `modelos/` y calcula la postura de los personajes.
-
 use crate::tela::{Pieza, Tela, Vaiven};
 use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3, Vec4};
@@ -18,7 +16,6 @@ pub struct Malla {
     pub(crate) piel: Option<usize>,
     pub(crate) pos: Vec<Vec3>,
     nor: Vec<Vec3>,
-    /// Cuánto contorno lleva cada vértice, de 0 a 1: alrededor de la boca, por ejemplo, ninguno.
     contorno: Vec<f32>,
     uv: Vec<[f32; 2]>,
     pub(crate) huesos: Vec<[u16; 4]>,
@@ -37,11 +34,8 @@ impl Malla {
 pub struct Imagen {
     pub ancho: u32,
     pub alto: u32,
-    /// Qué hay fuera de sus bordes, como lo dice OpenGL: se repite, en espejo o sigue el borde.
     pub fuera: [u32; 2],
-    /// Por debajo de esta opacidad no se ve, y por encima se ve del todo.
     pub corte: Option<f32>,
-    /// Se vacía al pasarla a la gráfica: sin comprimir ocupan muchísimo.
     pub rgba: std::sync::Mutex<Vec<u8>>,
 }
 
@@ -67,26 +61,22 @@ pub struct Animacion {
 
 pub struct Modelo {
     pub nodos: Vec<Nodo>,
-    /// Los padres van siempre antes que sus hijos.
     pub(crate) orden: Vec<usize>,
     pub mallas: Vec<Malla>,
     pieles: Vec<(Vec<usize>, Vec<Mat4>)>,
     pub imagenes: Vec<Imagen>,
     pub animaciones: HashMap<String, Animacion>,
     pub escala: f32,
-    /// Lo que pone de pie y de frente a los modelos de fuera.
     pub(crate) raiz: Mat4,
     tela: Option<Tela>,
 }
 
-/// Una animación en un instante, con cuánto pesa en la mezcla (0..1).
 pub struct Capa<'a> {
     pub nombre: &'a str,
     pub tiempo: f32,
     pub peso: f32,
 }
 
-/// Cómo usa un material una imagen.
 #[derive(PartialEq)]
 struct Uso {
     imagen: usize,
@@ -101,11 +91,9 @@ impl Uso {
         use gltf::material::AlphaMode as A;
         let mut rgba = rgba.clone();
         if self.color != [1.0; 4] {
-            // El color va en luz lineal, y la imagen no.
             let k: [f32; 4] = std::array::from_fn(|i| self.color[i].clamp(0.0, 1.0).powf(if i < 3 { 1.0 / 2.2 } else { 1.0 }));
             rgba.chunks_exact_mut(4).for_each(|p| p.iter_mut().zip(k).for_each(|(c, k)| *c = (*c as f32 * k + 0.5) as u8));
         }
-        // Sin transparencia, lo que diga la imagen de ella no cuenta: el juego tampoco lo mira.
         if self.modo == A::Opaque {
             rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
         }
@@ -151,7 +139,6 @@ impl Modelo {
         }
 
         let mut mallas = Vec::new();
-        // La misma imagen puede ir con transparencia en un material y sin ella, o con otro color, en otro.
         let mut usos: Vec<Uso> = Vec::new();
         for n in doc.nodes() {
             let Some(m) = n.mesh() else { continue };
@@ -160,7 +147,6 @@ impl Modelo {
                 let mut pos: Vec<Vec3> = l.read_positions().context("malla sin posiciones")?.map(Vec3::from).collect();
                 let v = pos.len();
                 if let (Some(pesos), nuestras) = (m.weights(), &mut pos) {
-                    // Las formas que el modelo lleva ya puestas: la de los ojos, la de la cara…
                     for ((mueve, _, _), &peso) in l.read_morph_targets().zip(pesos).filter(|x| *x.1 != 0.0) {
                         for (p, d) in nuestras.iter_mut().zip(mueve.into_iter().flatten()) {
                             *p += Vec3::from(d) * peso;
@@ -168,12 +154,10 @@ impl Modelo {
                     }
                 }
                 let material = p.material();
-                // Hay texturas con varios dibujos (los ojos, cuatro columnas) y se usa solo un trozo.
                 let color = material.pbr_metallic_roughness().base_color_texture();
                 let cambio = color.as_ref().and_then(|t| t.texture_transform());
                 let cual_uv = cambio.as_ref().and_then(|t| t.tex_coord()).or(color.as_ref().map(|t| t.tex_coord())).unwrap_or(0);
                 let (mover, medida, giro) = cambio
-                    // El panel de luces no: ese lo dibuja la app, y así repetiría el texto 48 veces.
                     .filter(|_| n.name() != Some("musicname"))
                     .map_or(([0.0; 2], [1.0; 2], 0.0), |t| (t.offset(), t.scale(), t.rotation()));
                 let (sen, cos) = giro.sin_cos();
@@ -271,7 +255,6 @@ impl Modelo {
         let imagenes = usos.iter().map(|u| u.aplicar(&imagenes[u.imagen])).collect();
         let mut m = Self { nodos, orden, mallas, pieles, imagenes, animaciones, escala: 1.0, raiz: Mat4::IDENTITY, tela: None };
         if let Some(piezas) = doc.as_json().extras.as_ref().and_then(|x| serde_json::from_str::<Extras>(x.get()).ok()) {
-            // Los datos del juego van en las medidas del esqueleto, antes de darle su estatura.
             let quieto = m.postura(&[]);
             let k = 1.0 / m.nodos.iter().position(|n| n.nombre == "Hip").map_or(1.0, |c| quieto[c].x_axis.truncate().length());
             let quieto: Vec<Mat4> = quieto.into_iter().map(|g| Mat4::from_scale(Vec3::splat(k)) * g).collect();
@@ -280,7 +263,6 @@ impl Modelo {
         Ok(m)
     }
 
-    /// Los trajes van sin movimientos: toma los del mismo chibi con el uniforme, hueso por hueso.
     pub fn bailar_como(&mut self, otro: Modelo) {
         let mios: HashMap<&str, usize> = self.nodos.iter().enumerate().map(|(i, n)| (n.nombre.as_str(), i)).collect();
         let pareja: Vec<Option<usize>> = otro.nodos.iter().map(|n| mios.get(n.nombre.as_str()).copied()).collect();
@@ -291,8 +273,6 @@ impl Modelo {
         self.que_no_falte_la_cara();
     }
 
-    /// Hay una copia de cada ojo, boca y ceja por gesto, y cada baile enseña la suya. Si a este modelo le
-    /// falta esa, se queda con la que lleva puesta: esconderlas todas lo dejaría sin ojos.
     pub(crate) fn que_no_falte_la_cara(&mut self) {
         let nodos = &self.nodos;
         let pieza = |n: usize| nodos[n].nombre.rsplit_once('_').map_or("", |x| x.0);
@@ -305,8 +285,6 @@ impl Modelo {
         }
     }
 
-    /// Los modelos normales bailan como los chibis: mismos huesos y mismos giros. Lo único que se mueve
-    /// de sitio es la cadera, y en proporción a lo largas que son las piernas.
     pub fn bailar_como_chibi(&mut self, mut chibi: Modelo) {
         let sitio = |m: &Modelo, n: &str| m.nodos.iter().find(|x| x.nombre == n).map(|x| x.t);
         let k = match (sitio(self, "Hip"), sitio(&chibi, "Hip")) {
@@ -330,12 +308,10 @@ impl Modelo {
         self.bailar_como(chibi);
     }
 
-    /// Matriz global de cada nodo con las animaciones aplicadas.
     pub fn postura(&self, capas: &[Capa]) -> Vec<Mat4> {
         self.colocar(capas).1
     }
 
-    /// Lo mismo, y con la falda, el pelo y la cola movidos lo que les toca en `dt` segundos.
     pub fn postura_con_tela(&self, capas: &[Capa], vaiven: &mut Vaiven, dt: f32) -> Vec<Mat4> {
         let (local, mut global) = self.colocar(capas);
         if let Some(t) = &self.tela {
@@ -359,7 +335,6 @@ impl Modelo {
                 match c.propiedad {
                     Propiedad::Mover => l.0 = l.0.lerp(v.truncate(), capa.peso),
                     Propiedad::Girar => l.1 = l.1.slerp(Quat::from_vec4(v).normalize(), capa.peso),
-                    // La cara se cambia de golpe: a medias se verían dos bocas a la vez.
                     Propiedad::Escalar if capa.peso >= 0.5 => l.2 = v.truncate(),
                     Propiedad::Escalar => {}
                 }
@@ -374,7 +349,6 @@ impl Modelo {
         (local, global)
     }
 
-    /// Vértices ya colocados (posición, normal y uv: 8 números cada uno).
     pub fn vertices(&self, malla: &Malla, global: &[Mat4], salida: &mut Vec<f32>) {
         salida.clear();
         salida.reserve(malla.pos.len() * 8);
@@ -398,7 +372,6 @@ impl Modelo {
     }
 }
 
-/// El juego lo guarda en el rojo del color de los vértices.
 fn contorno<'a>(p: &gltf::Primitive, datos: &impl Fn(gltf::Buffer) -> Option<&'a [u8]>) -> Option<Vec<f32>> {
     let a = p.get(&gltf::Semantic::Extras("COLOR_UNITY".into()))?;
     let v = a.view()?;

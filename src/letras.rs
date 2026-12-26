@@ -1,6 +1,3 @@
-//! Las letras de las canciones, con sus tiempos. Las del juego salen del propio juego; las demás, de YouTube
-//! Music o de LRCLIB (https://lrclib.net), una base de datos libre. Se guardan en `datos/letras`.
-
 use crate::{
     cancion::Cancion,
     red::{WEB, buscar, codificar},
@@ -16,9 +13,7 @@ use std::{collections::HashMap, path::Path};
 #[serde(default)]
 pub struct Verso {
     pub segundo: f32,
-    /// Vacío en las pausas. Puede llevar lecturas: `[palabra]<lectura>`.
     pub texto: String,
-    /// La traducción oficial al inglés, si la hay.
     pub oficial: String,
 }
 
@@ -27,13 +22,9 @@ pub struct Verso {
 pub struct Letra {
     pub versos: Vec<Verso>,
     pub con_tiempos: bool,
-    /// Es de la versión completa y suena la del juego, que está recortada.
     pub de_la_completa: bool,
-    /// Por idioma («es», «en», «ja»), una por verso.
     pub traducciones: HashMap<String, Vec<String>>,
-    /// Lo que ha cuadrado la persona a mano: desde este segundo de la canción, sumar tanto a los versos.
     pub anclas: Vec<(f32, f32)>,
-    /// Uno por verso. Se saca en un momento, así que no se guarda.
     #[serde(skip)]
     pub romaji: Vec<String>,
 }
@@ -43,7 +34,6 @@ impl Letra {
         self.versos.iter().any(|v| es_japones(&v.texto))
     }
 
-    /// Lo que se ve de cada verso.
     pub fn texto(&self, i: usize) -> String {
         sin_lecturas(&self.versos[i].texto)
     }
@@ -53,39 +43,31 @@ impl Letra {
         self.romaji = self.versos.iter().map(|v| if es_japones(&v.texto) { d.romaji(&v.texto) } else { String::new() }).collect();
     }
 
-    /// En qué punto de la letra va la canción.
     fn en_la_letra(&self, segundo: f32) -> f32 {
         let mas = self.anclas.iter().rev().find(|a| a.0 <= segundo).map_or(0.0, |a| a.1);
         segundo - mas
     }
 
-    /// El verso que se canta. `None` antes del primero.
     pub fn verso(&self, segundo: f32) -> Option<usize> {
-        // Un pelo antes: da tiempo a leerlo.
         let t = self.en_la_letra(segundo) + 0.15;
         self.versos.partition_point(|v| v.segundo <= t).checked_sub(1)
     }
 
-    /// Cuánto falta para que empiece `i`.
     pub fn falta(&self, i: usize, segundo: f32) -> f32 {
         self.versos[i].segundo - self.en_la_letra(segundo)
     }
 
-    /// La persona dice que en este segundo se canta el verso `i`.
     pub fn cuadrar(&mut self, i: usize, segundo: f32) {
-        // Al principio, lo que falla es la canción entera; más adelante, solo desde un corte.
         let desde = if self.anclas.is_empty() && segundo < 45.0 { 0.0 } else { segundo };
         self.anclas.retain(|a| a.0 < desde && desde - a.0 > 3.0);
         self.anclas.push((desde, segundo - self.versos[i].segundo));
     }
 }
 
-/// De un .json de los que hace el extractor.
 pub fn del_juego(ruta: &Path) -> Result<Letra> {
     Ok(Letra { versos: serde_json::from_slice(&std::fs::read(ruta)?)?, con_tiempos: true, ..Default::default() })
 }
 
-/// La letra de una canción de fuera del juego, limpia.
 pub fn buscar_letra(c: &Cancion, video: Option<&str>) -> Result<Option<Letra>> {
     Ok(buscar_en_todas(c, video)?.map(|mut l| {
         l.versos.iter_mut().for_each(|v| v.texto = sin_radicales(&v.texto));
@@ -93,7 +75,6 @@ pub fn buscar_letra(c: &Cancion, video: Option<&str>) -> Result<Option<Letra>> {
     }))
 }
 
-/// La letra de una canción de fuera del juego, o `None` si no la tiene nadie. `video`: el suyo de YouTube, si se sabe.
 fn buscar_en_todas(c: &Cancion, video: Option<&str>) -> Result<Option<Letra>> {
     if let crate::cancion::Fuente::Archivo(p) = &c.fuente
         && let Some(l) = std::fs::read(p.with_extension("lrc")).ok().and_then(|b| de_lrc(&String::from_utf8_lossy(&b)))
@@ -129,7 +110,6 @@ fn buscar_en_todas(c: &Cancion, video: Option<&str>) -> Result<Option<Letra>> {
     }
 }
 
-/// El título sin lo que le ponen los vídeos: «(Official Video)», «【MV】»…
 fn titulo_limpio(s: &str) -> String {
     let (mut r, mut dentro) = (String::new(), 0);
     for c in s.chars() {
@@ -149,7 +129,6 @@ fn de_lrclib(c: &Cancion) -> Result<Option<Letra>> {
     if titulo.is_empty() {
         return Ok(None);
     }
-    // Muchos vídeos se llaman «Artista - Título».
     if let Some((a, t)) = titulo.clone().split_once(" - ") {
         (artista, titulo) = (a.trim().into(), t.trim().into());
     }
@@ -169,7 +148,6 @@ pub fn sin_tiempos(texto: &str) -> Letra {
     Letra { versos: texto.trim().lines().map(|l| Verso { texto: l.trim().into(), ..Default::default() }).collect(), ..Default::default() }
 }
 
-/// `[mm:ss.xx] verso`, y puede haber varios tiempos en la misma línea.
 fn de_lrc(texto: &str) -> Option<Letra> {
     let mut versos = vec![];
     let mut antes = 0.0;
@@ -192,12 +170,10 @@ fn de_lrc(texto: &str) -> Option<Letra> {
     (versos.iter().any(|v| !v.texto.is_empty())).then(|| Letra { versos, con_tiempos: true, ..Default::default() })
 }
 
-/// La letra en `a` («es», «en» o «ja»), verso a verso. Vacía si ya estaba en ese idioma.
 pub fn traducir(l: &Letra, a: &str) -> Result<Vec<String>> {
     if a == "en" && l.versos.iter().any(|v| !v.oficial.is_empty()) && l.versos.iter().all(|v| v.texto.is_empty() || !v.oficial.is_empty()) {
         return Ok(l.versos.iter().map(|v| v.oficial.clone()).collect());
     }
-    // De la oficial en inglés sale mejor que del japonés. Los estribillos se piden una vez.
     let de: Vec<String> = l.versos.iter().map(|v| if v.oficial.is_empty() || a == "ja" { sin_lecturas(&v.texto) } else { v.oficial.clone() }).collect();
     let mut distintos: Vec<&str> = vec![];
     for s in de.iter().map(|s| s.trim()).filter(|s| s.chars().any(char::is_alphabetic)) {
@@ -225,7 +201,6 @@ pub fn traducir(l: &Letra, a: &str) -> Result<Vec<String>> {
     Ok(if iguales * 10 >= llenos * 8 { vec![] } else { r })
 }
 
-/// Una respuesta por texto. Son las direcciones que usan las extensiones de Google; si una no quiere, la otra.
 fn pedir_traduccion(textos: &[&str], a: &str) -> Result<Vec<String>> {
     let mut estado = 0;
     for (sitio, cliente) in [("translate.googleapis.com", "gtx"), ("clients5.google.com", "dict-chrome-ex")] {
@@ -236,7 +211,6 @@ fn pedir_traduccion(textos: &[&str], a: &str) -> Result<Vec<String>> {
             continue;
         }
         let v: Value = r.body_mut().read_json()?;
-        // [["traducción", "idioma"], …]
         let l: Vec<String> = v.as_array().into_iter().flatten().filter_map(|x| x.as_str().or(x[0].as_str())).map(|s| s.trim().to_owned()).collect();
         if l.len() == textos.len() {
             return Ok(l);
@@ -245,7 +219,6 @@ fn pedir_traduccion(textos: &[&str], a: &str) -> Result<Vec<String>> {
     anyhow::bail!("No he podido traducir la letra ({estado})")
 }
 
-/// Lo que manda YouTube Music a su app de Android: es la única que da los tiempos.
 pub fn de_youtube(v: &Value) -> Option<Letra> {
     let mut l = vec![];
     buscar(v, "timedLyricsData", &mut l);
@@ -256,7 +229,7 @@ pub fn de_youtube(v: &Value) -> Option<Letra> {
             let (Some(texto), Some(a), Some(b)) = (x["lyricLine"].as_str(), ms("startTimeMilliseconds"), ms("endTimeMilliseconds")) else { continue };
             let texto = if texto.trim().chars().all(|c| "♪♫♬ ".contains(c)) { "" } else { texto.trim() };
             versos.push(Verso { segundo: a, texto: texto.into(), ..Default::default() });
-            versos.push(Verso { segundo: b, ..Default::default() }); // si hay hueco hasta el siguiente, es una pausa
+            versos.push(Verso { segundo: b, ..Default::default() });
         }
         let mut r: Vec<Verso> = vec![];
         for (i, x) in versos.iter().enumerate() {
@@ -295,11 +268,11 @@ mod pruebas {
     fn va_con_la_cancion_y_se_cuadra() {
         let mut l = letra(&[(10.0, "a"), (20.0, "b"), (80.0, "c"), (90.0, "d")]);
         assert_eq!((l.verso(5.0), l.verso(10.0), l.verso(19.0), l.verso(85.0)), (None, Some(0), Some(0), Some(2)));
-        l.cuadrar(0, 12.0); // todo va dos segundos tarde
+        l.cuadrar(0, 12.0);
         assert_eq!((l.verso(11.0), l.verso(12.0), l.verso(22.0)), (None, Some(0), Some(1)));
-        l.cuadrar(2, 50.0); // y hay un corte: a los 50 ya se canta la tercera
+        l.cuadrar(2, 50.0);
         assert_eq!((l.verso(22.0), l.verso(49.0), l.verso(50.0), l.verso(60.0)), (Some(1), Some(1), Some(2), Some(3)));
-        l.cuadrar(2, 51.0); // corregirlo no deja dos cortes seguidos
+        l.cuadrar(2, 51.0);
         assert_eq!(l.anclas.len(), 2);
     }
 
@@ -315,7 +288,6 @@ mod pruebas_en_linea {
     use super::*;
     use crate::cancion::Fuente;
 
-    /// Sin enseñar la letra: solo cuántos versos salen y si cuadran.
     #[test]
     #[ignore = "necesita internet"]
     fn se_encuentran() {

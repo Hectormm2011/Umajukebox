@@ -1,7 +1,3 @@
-//! Spotify con la API oficial. Hace falta Premium y un "Client ID" que cada persona crea
-//! en developer.spotify.com; aquí no hay ninguna contraseña ni clave secreta (PKCE).
-//! El permiso concedido se guarda en el Administrador de credenciales de Windows.
-
 use crate::{
     cancion::{Cancion, Fuente},
     red::{WEB, codificar, parametro},
@@ -38,7 +34,6 @@ pub struct Sonando {
     pub sonando: bool,
 }
 
-/// La respuesta de Spotify llega a este ordenador; la marca demuestra que es a nuestra pregunta.
 fn esperar_permiso(oido: &TcpListener, marca: &str, espera: Duration) -> Result<String> {
     let limite = Instant::now() + espera;
     loop {
@@ -51,7 +46,6 @@ fn esperar_permiso(oido: &TcpListener, marca: &str, espera: Duration) -> Result<
         };
         c.set_nonblocking(false)?;
         c.set_read_timeout(Some(Duration::from_secs(3)))?;
-        // Entera: si se cierra con algo sin leer, el navegador da error en vez de enseñar la respuesta.
         let (mut b, mut n) = ([0; 8192], 0);
         while !b[..n].ends_with(b"\r\n\r\n")
             && let Ok(k @ 1..) = c.read(&mut b[n..])
@@ -82,7 +76,6 @@ impl Spotify {
         !self.id.is_empty() && credencial::leer().is_some()
     }
 
-    /// Abre el navegador para que la persona dé permiso y espera la respuesta.
     pub fn conectar(&mut self) -> Result<()> {
         if self.id.len() != 32 || !self.id.bytes().all(|b| b.is_ascii_hexdigit()) {
             bail!("El Client ID son 32 letras y números");
@@ -163,7 +156,6 @@ impl Spotify {
     }
 
     pub fn buscar(&mut self, texto: &str) -> Result<Vec<Cancion>> {
-        // Desde febrero de 2026 no se pueden pedir más de 10 de una vez.
         let v = self.api("GET", &format!("/search?type=track&limit=10&q={}", codificar(texto)), None)?;
         Ok(canciones(&v["tracks"]["items"]))
     }
@@ -200,7 +192,6 @@ impl Spotify {
         Ok(self.api("GET", &format!("/playlists/{}?fields=name", codificar(id)), None)?["name"].as_str().unwrap_or("Spotify").into())
     }
 
-    /// Pone una canción en el Spotify que haya abierto. Si no hay ninguno, abre la web y espera.
     pub fn poner(&mut self, uri: &str) -> Result<()> {
         let mut aparato = self.aparato()?;
         if aparato.is_none() {
@@ -241,7 +232,6 @@ impl Spotify {
         let v = self.api("GET", "/me/player", None)?;
         let i = &v["item"];
         Ok(Sonando {
-            // Spotify puede sustituir una canción por otra edición: la pedida va en linked_from.
             uri: i["linked_from"]["uri"].as_str().or(i["uri"].as_str()).unwrap_or_default().into(),
             segundo: v["progress_ms"].as_f64().unwrap_or(0.0) as f32 / 1000.0,
             duracion: i["duration_ms"].as_f64().unwrap_or(0.0) as f32 / 1000.0,
@@ -255,7 +245,6 @@ fn canciones(v: &Value) -> Vec<Cancion> {
         .into_iter()
         .flatten()
         .filter_map(|x| {
-            // En las listas cada canción va dentro de "item" (antes "track").
             let c = [&x["item"], &x["track"], x].into_iter().find(|c| c.is_object())?;
             let uri = c["uri"].as_str().filter(|u| u.starts_with("spotify:track:"))?;
             let artistas: Vec<&str> = c["artists"].as_array()?.iter().filter_map(|a| a["name"].as_str()).collect();

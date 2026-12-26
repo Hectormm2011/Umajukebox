@@ -1,10 +1,3 @@
-"""Crea Umajukebox.msi, para instalar la app en otro PC sin nada más.
-
-  .venv\\Scripts\\python crear_instalador.py
-
-No lleva modelos ni canciones, que son del juego: la app los lee del Umamusume que tenga instalado cada
-uno. Para los modelos lleva el extractor con su propio Python.
-"""
 import ctypes
 import hashlib
 import json
@@ -21,7 +14,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent
 OBRA = RAIZ / "target" / "instalador"
 MSI = RAIZ / "Umajukebox.msi"
-FAMILIA = uuid.UUID("5b7f2c1e-6a0d-4b7e-9d0a-3f1f7a2e4c55")  # la misma en todas las versiones
+FAMILIA = uuid.UUID("5b7f2c1e-6a0d-4b7e-9d0a-3f1f7a2e4c55")
 PAQUETES = ["UnityPy", "PIL", "numpy", "numpy.libs", "apsw", "archspec", "astc_encoder", "attr", "attrs", "brotli.py",
             "_brotli.cp313-win_amd64.pyd", "etcpak", "fmod_toolkit", "fsspec", "lz4", "pyfmodex", "texture2ddecoder", "tpk_ar"]
 SOBRA = re.compile(r"(^|/)(tests?|__pycache__|testing/tests|f2py|include|idlelib|tkinter|turtledemo|ensurepip|site-packages|"
@@ -37,16 +30,13 @@ LICENCIAS = """Umajukebox usa programas de otras personas, cada uno con su licen
 Umamusume: Pretty Derby es de Cygames, Inc. Este programa no está hecho ni avalado por ellos.
 """
 
-
 def version() -> str:
     return re.search(r'^version = "([\d.]+)"', (RAIZ / "Cargo.toml").read_text("utf-8"), re.M)[1]
-
 
 def compilado(origen: Path) -> bytes:
     import importlib._bootstrap_external as b
     codigo = compile(origen.read_bytes(), origen.name, "exec", dont_inherit=True, optimize=0)
-    return b._code_to_hash_pyc(codigo, b"\0" * 8, False)  # sin comprobar: no depende de la fecha
-
+    return b._code_to_hash_pyc(codigo, b"\0" * 8, False)
 
 def preparar():
     shutil.rmtree(OBRA, ignore_errors=True)
@@ -67,12 +57,11 @@ def preparar():
         if d.suffix in (".pyd", ".dll") and not re.search("tcl|tk|_tkinter|_test|winsound", d.name):
             shutil.copyfile(d, e / "DLLs" / d.name)
     lib = base / "Lib"
-    with zipfile.ZipFile(e / "python313.zip", "w", zipfile.ZIP_STORED) as z:  # ya lo comprime el instalador
+    with zipfile.ZipFile(e / "python313.zip", "w", zipfile.ZIP_STORED) as z:
         for p in sorted(lib.rglob("*.py")):
             r = p.relative_to(lib).as_posix()
             if not SOBRA.search(r):
                 z.writestr(zipfile.ZipInfo(r + "c"), compilado(p))
-    # Rutas fijas: ni mira el Python que haya en el PC ni sus variables.
     (e / "python313._pth").write_text("python313.zip\nDLLs\npaquetes\n.\n", "utf-8")
     suyos = Path(__import__("numpy").__file__).parent.parent
     for n in [*PAQUETES, *(x.name for x in suyos.glob("*.dist-info") if not x.name.startswith("pip-"))]:
@@ -97,13 +86,12 @@ def preparar():
     dibujar_icono(OBRA / "icono.ico")
     return f
 
-
 def licencias_de_rust() -> str:
     cargo = Path.home() / ".cargo/bin/cargo.exe"
     orden = [cargo, "metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-gnullvm"]
     datos = json.loads(subprocess.run(orden, cwd=RAIZ, capture_output=True, check=True).stdout)
     usados = {n["id"] for n in datos["resolve"]["nodes"]}
-    textos = {}  # muchas comparten la misma, palabra por palabra
+    textos = {}
     for p in sorted(datos["packages"], key=lambda p: p["name"]):
         if p["id"] not in usados or not p["source"]:
             continue
@@ -113,9 +101,7 @@ def licencias_de_rust() -> str:
             textos.setdefault(t, []).append(quien)
     return ("\n\n" + "=" * 80 + "\n\n").join("\n".join(q) + "\n\n" + t for t, q in textos.items())
 
-
 def dibujar_icono(ruta: Path):
-    """Una caja de música sencilla, dibujada aquí."""
     from PIL import Image, ImageDraw
     i = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     d = ImageDraw.Draw(i)
@@ -133,15 +119,10 @@ def dibujar_icono(ruta: Path):
     d.polygon([(234, 180), (342, 156), (342, 200), (234, 224)], fill=v)
     i.save(ruta, sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
 
-
-# =============================================================================
-#  El .msi: una base de datos de Windows Installer, escrita con su propia librería
-# =============================================================================
 msi = ctypes.WinDLL("msi")
 H = wintypes.ULONG
 msi.MsiOpenDatabaseW.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p, ctypes.POINTER(H)]
 msi.MsiCreateRecord.restype = H
-
 
 def bien(codigo: int, que: str):
     if codigo:
@@ -150,7 +131,6 @@ def bien(codigo: int, que: str):
         if r:
             msi.MsiFormatRecordW(H(0), H(r), t, ctypes.byref(n))
         raise RuntimeError(f"{que}: error {codigo} {t.value}")
-
 
 class Base:
     def __init__(self, ruta: Path):
@@ -177,7 +157,6 @@ class Base:
         msi.MsiCloseHandle(v)
 
     def tabla(self, nombre: str, columnas: str, claves: int, filas: list):
-        """columnas: «Nombre TIPO, ...»; las `claves` primeras identifican cada fila."""
         c = [x.strip().split(" ", 1) for x in columnas.split(",")]
         self.sql(f"CREATE TABLE `{nombre}` ({', '.join(f'`{n}` {t}' for n, t in c)} PRIMARY KEY {', '.join(f'`{n}`' for n, _ in c[:claves])})")
         if filas:
@@ -196,10 +175,8 @@ class Base:
         bien(msi.MsiDatabaseCommit(self.h), "guardar")
         msi.MsiCloseHandle(self.h)
 
-
 def guid(texto: str) -> str:
     return "{" + str(uuid.uuid5(FAMILIA, texto)).upper() + "}"
-
 
 def empaquetar(carpeta: Path):
     archivos = sorted((p for p in carpeta.rglob("*") if p.is_file()), key=lambda p: (p.suffix.lower(), p.as_posix()))
@@ -215,7 +192,7 @@ def empaquetar(carpeta: Path):
     if r.returncode:
         raise SystemExit(r.stdout.decode("mbcs", "replace")[-1500:])
 
-    corto = {}  # nombres 8.3, únicos en cada carpeta
+    corto = {}
 
     def nombre(p: Path) -> str:
         n, ext = p.name, p.suffix[1:4].upper()
@@ -251,7 +228,6 @@ def empaquetar(carpeta: Path):
         ("ProductName", "Umajukebox"), ("ProductVersion", v), ("Manufacturer", "Umajukebox"), ("ProductLanguage", "3082"),
         ("ProductCode", "{" + str(uuid.uuid4()).upper() + "}"), ("UpgradeCode", "{" + str(FAMILIA).upper() + "}"),
         ("ARPPRODUCTICON", "icono.ico"), ("ARPNOMODIFY", "1"),
-        # Copiarlo todo siempre: si no, al actualizar da por buenas las DLL que ya hay y luego se van con la versión vieja.
         ("REINSTALLMODE", "amus"), ("SecureCustomProperties", "ANTERIOR;MASNUEVA")])
     b.tabla("Directory", "Directory CHAR(72) NOT NULL, Directory_Parent CHAR(72), DefaultDir CHAR(255) NOT NULL LOCALIZABLE", 1, filas_dir)
     b.tabla("Component", "Component CHAR(72) NOT NULL, ComponentId CHAR(38), Directory_ CHAR(72) NOT NULL, Attributes SHORT NOT NULL, Condition CHAR(255), KeyPath CHAR(72)", 1, comp)
@@ -271,8 +247,6 @@ def empaquetar(carpeta: Path):
     b.tabla("Upgrade", "UpgradeCode CHAR(38) NOT NULL, VersionMin CHAR(20), VersionMax CHAR(20), Language CHAR(255), Attributes LONG NOT NULL, Remove CHAR(255), ActionProperty CHAR(72) NOT NULL", 5,
             [("{" + str(FAMILIA).upper() + "}", "0.0.0", v, None, 256 | 512, None, "ANTERIOR"),
              ("{" + str(FAMILIA).upper() + "}", v, None, None, 2, None, "MASNUEVA")])
-    # Al acabar se abre la app, que prepara sus datos; al desinstalar (no al actualizar), los quita. Al
-    # actualizar se quita lo que sacaban las versiones antiguas y ya no se usa.
     b.tabla("CustomAction", "Action CHAR(72) NOT NULL, Type SHORT NOT NULL, Source CHAR(72), Target CHAR(255)", 1,
             [("Abrir", 18 + 192, exe, None), ("Limpiar", 18 + 64, exe, "--limpiar"), ("Renovar", 18 + 64 + 1024, exe, "--renovar")])
     pasos = [("FindRelatedProducts", 25), ("LaunchConditions", 100), ("ValidateProductID", 700), ("CostInitialize", 800), ("FileCost", 900),
@@ -292,12 +266,10 @@ def empaquetar(carpeta: Path):
     b.tabla("AdminExecuteSequence", sec, 1, [(a, None, n) for a, n in pasos if a in (
         "CostInitialize", "FileCost", "CostFinalize", "InstallValidate", "InstallInitialize", "InstallFiles", "InstallFinalize")])
     b.sql("INSERT INTO `_Streams` (`Name`, `Data`) VALUES (?, ?)", ("uma.cab", OBRA / "uma.cab"))
-    # 2 = comprimido, 8 = no pide permisos de administrador: se instala solo para quien lo abre
     b.resumen({1: 1252, 2: "Instalador de Umajukebox", 3: "Umajukebox", 4: "Umajukebox", 7: "x64;3082", 9: "{" + str(uuid.uuid4()).upper() + "}",
                14: 500, 15: 2 | 8, 18: "Umajukebox", 19: 2})
     b.cerrar()
     print(f"{MSI.name}: {MSI.stat().st_size / 1e6:.0f} MB, {len(archivos)} archivos, versión {v}")
-
 
 if __name__ == "__main__":
     carpeta = OBRA / "archivos" if "--solo-empaquetar" in sys.argv else preparar()

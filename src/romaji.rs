@@ -1,20 +1,13 @@
-//! De japonés a letras latinas, para poder cantar las letras. Los kanji se leen según las palabras de
-//! alrededor, así que hay que partir la frase como lo haría un diccionario: el de aquí es IPADIC
-//! (`japones/`), reducido, y la partición es la de menor coste, como en MeCab.
-
 use std::{collections::HashMap, io::Read};
 
 static DATOS: &[u8] = include_bytes!("../japones/ipadic.bin");
 const LADO: usize = 1316;
-/// La clase de palabra de las que no están en el diccionario: un nombre cualquiera.
 const NOMBRE: u16 = 1285;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Union {
     Suelta,
-    /// Va pegada a la de antes: «hashit-te».
     Detras,
-    /// Va pegada a la que sigue.
     Delante,
     Particula,
 }
@@ -24,15 +17,12 @@ struct Entrada {
     der: u16,
     coste: i16,
     union: Union,
-    /// En katakana; vacía si se lee como se escribe.
     lectura: Box<str>,
 }
 
-/// Ocupa unos 40 MB: se abre para una letra y se suelta.
 pub struct Diccionario {
     matriz: Vec<i16>,
     palabras: HashMap<Box<str>, Vec<Entrada>>,
-    /// La palabra más larga, en letras.
     larga: usize,
 }
 
@@ -45,14 +35,12 @@ pub fn es_japones(s: &str) -> bool {
     s.chars().any(|c| matches!(c, '\u{3041}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '々'))
 }
 
-/// Hay letras escritas con los signos de los «radicales», idénticos a la vista a los kanji de verdad.
 const RADICALES: &str = "一丨丶丿乙亅二亠人儿入八冂冖冫几凵刀力勹匕匚匸十卜卩厂厶又口囗土士夂夊夕大女子宀寸小尢尸屮山巛工己巾干幺广廴廾弋弓彐彡彳心戈戶手支攴文斗斤方无日曰月木欠止歹殳毋比毛氏气水火爪父爻爿片牙牛犬玄玉瓜瓦甘生用田疋疒癶白皮皿目矛矢石示禸禾穴立竹米糸缶网羊羽老而耒耳聿肉臣自至臼舌舛舟艮色艸虍虫血行衣襾見角言谷豆豕豸貝赤走足身車辛辰辵邑酉釆里金長門阜隶隹雨靑非面革韋韭音頁風飛食首香馬骨高髟鬥鬯鬲鬼魚鳥鹵鹿麥麻黃黍黑黹黽鼎鼓鼠鼻齊齒龍龜龠";
 
 pub fn sin_radicales(s: &str) -> String {
     s.chars().map(|c| if matches!(c, '\u{2f00}'..='\u{2fd5}') { RADICALES.chars().nth(c as usize - 0x2f00).unwrap() } else { c }).collect()
 }
 
-/// Kanji que el diccionario solo trae dentro de palabras y en las letras salen solos: «爆アゲ».
 const SUELTOS: [(char, &str); 10] = [
     ('爆', "バク"), ('撃', "ゲキ"), ('突', "トツ"), ('推', "オシ"), ('笑', "ワライ"), ('麗', "レイ"), ('暴', "ボウ"), ('咲', "サキ"), ('燃', "モエ"), ('恵', "メグミ"),
 ];
@@ -108,7 +96,6 @@ impl Diccionario {
         Self { matriz, palabras, larga }
     }
 
-    /// Parte un trozo solo de letras japonesas en palabras, con su lectura.
     fn partir(&self, s: &str) -> Vec<Trozo> {
         struct Nodo {
             der: u16,
@@ -118,7 +105,6 @@ impl Diccionario {
             trozo: Trozo,
         }
         let c: Vec<char> = s.chars().collect();
-        // Los que acaban en cada sitio.
         let mut hasta: Vec<Vec<Nodo>> = (0..=c.len()).map(|_| vec![]).collect();
         hasta[0].push(Nodo { der: 0, total: 0, antes: 0, desde: 0, trozo: Trozo { kana: String::new(), union: Union::Suelta } });
         for i in 0..c.len() {
@@ -145,7 +131,6 @@ impl Diccionario {
                     nuevos.push((j + 1, Nodo { der: e.der, total: total + e.coste as i32, antes, desde: i, trozo: Trozo { kana, union: e.union } }));
                 }
             }
-            // Por si no está: el katakana seguido es una palabra; lo demás, letra a letra.
             let n = if es_kata(c[i]) { c[i..].iter().take_while(|x| es_kata(**x)).count() } else { 1 };
             let (total, antes) = mejor(NOMBRE);
             let kana = SUELTOS.iter().find(|x| x.0 == c[i]).map_or_else(|| a_katakana(&c[i..i + n].iter().collect::<String>()), |x| x.1.into());
@@ -167,10 +152,8 @@ impl Diccionario {
         r
     }
 
-    /// La frase en letras latinas. Lo que ya lo estaba se queda igual.
-    /// `[palabra]<lectura>` es una palabra a la que la letra le da una lectura distinta de la suya.
     pub fn romaji(&self, s: &str) -> String {
-        let mut palabras: Vec<String> = vec![]; // en kana o tal cual
+        let mut palabras: Vec<String> = vec![];
         let mut pegar = false;
         let mut resto = s;
         while let Some(c) = resto.chars().next() {
@@ -182,7 +165,6 @@ impl Diccionario {
             } else if japones(c) {
                 let n = resto.find(|c| !japones(c)).unwrap_or(resto.len());
                 for t in self.partir(&resto[..n]) {
-                    // Ni una vocal pequeña ni una raya empiezan palabra: «ふぉー» puede venir partido.
                     let sigue = palabras.last().is_some_and(|p| p.ends_with('ッ')) || t.kana.starts_with(['ァ', 'ィ', 'ゥ', 'ェ', 'ォ', 'ャ', 'ュ', 'ョ', 'ー']);
                     match palabras.last_mut() {
                         Some(p) if pegar || (t.union == Union::Detras || sigue) && p.ends_with(es_kata) => p.push_str(&t.kana),
@@ -194,7 +176,6 @@ impl Diccionario {
             } else {
                 let n = resto.find(|c: char| japones(c) || c == '[' && !resto.starts_with('[')).unwrap_or(resto.len()).max(c.len_utf8());
                 let t = llano(&resto[..n]);
-                // Los signos van con lo de antes; lo que abre, con lo de después.
                 if let Some(p) = palabras.last_mut()
                     && t.starts_with([',', '.', '!', '?', ')', '\'', '"', '~', '-', '…', ':', ';'])
                 {
@@ -211,14 +192,12 @@ impl Diccionario {
     }
 }
 
-/// `[palabra]<lectura>` al principio: la palabra, la lectura y lo que sigue.
 fn con_lectura(s: &str) -> Option<(&str, &str, &str)> {
     let (palabra, resto) = s.strip_prefix('[')?.split_once("]<")?;
     let (lectura, resto) = resto.split_once('>')?;
     (!palabra.contains(['[', ']', '<']) && lectura.chars().count() < 20).then_some((palabra, lectura, resto))
 }
 
-/// Lo que se ve de una letra: sin las lecturas que lleva apuntadas.
 pub fn sin_lecturas(s: &str) -> String {
     let (mut r, mut resto) = (String::new(), s);
     while let Some(c) = resto.chars().next() {
@@ -233,7 +212,6 @@ pub fn sin_lecturas(s: &str) -> String {
     r
 }
 
-/// Los signos japoneses, con los nuestros.
 fn llano(s: &str) -> String {
     s.chars()
         .map(|c| match c {
@@ -249,7 +227,6 @@ fn llano(s: &str) -> String {
         .collect()
 }
 
-/// Una palabra en katakana, en romaji Hepburn y escribiendo las vocales largas como en kana: «toukyou».
 fn latinas(s: &str) -> String {
     let c: Vec<char> = s.chars().collect();
     let (mut r, mut i, mut doble) = (String::new(), 0, false);
@@ -307,7 +284,6 @@ fn latinas(s: &str) -> String {
                 {
                     r.push(if x == 'c' { 't' } else { x });
                 }
-                // «kon'ya», para no leer «ko-nya».
                 if i > 0 && c[i - 1] == 'ン' && t.starts_with(['a', 'e', 'i', 'o', 'u', 'y']) {
                     r.push('\'');
                 }

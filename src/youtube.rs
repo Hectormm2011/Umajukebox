@@ -1,6 +1,3 @@
-//! Búsqueda en YouTube Music (sin cuenta) y el reproductor, que es la propia web
-//! de YouTube Music en una ventana aparte: ver reproductor.rs.
-
 use crate::{
     cancion::{Cancion, Fuente},
     red::{WEB, buscar, parametro, primero},
@@ -49,7 +46,6 @@ fn cancion(v: &Value) -> Option<Cancion> {
             .map(|r| r.iter().filter_map(|x| x["text"].as_str()).collect())
             .unwrap_or_default()
     };
-    // "Artista • Álbum • 3:33"; en las listas, la duración y el álbum van en otra columna.
     let detalle = textos(1).concat();
     let grupos: Vec<&str> = detalle.split(" • ").collect();
     let fija = primero(&v["fixedColumns"], "text").and_then(|t| t["runs"][0]["text"].as_str());
@@ -67,7 +63,6 @@ fn cancion(v: &Value) -> Option<Cancion> {
     })
 }
 
-/// Las miniaturas de YouTube Music llevan el tamaño al final: `=w120-h120-l90-rj`.
 fn portada_grande(url: &str) -> String {
     match url.rsplit_once("=w") {
         Some((base, _)) => format!("{base}=w544-h544-l90-rj"),
@@ -84,7 +79,6 @@ pub fn buscar_canciones(texto: &str) -> Result<Vec<Cancion>> {
             .context("no reconozco ese enlace de YouTube")?;
         (pedir("player", json!({"videoId": id}))?, Some(id))
     } else {
-        // Este parámetro es el filtro "Canciones" de la web.
         (pedir("search", json!({"query": texto, "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA=="}))?, None)
     };
     if let Some(id) = uno {
@@ -104,7 +98,6 @@ pub fn buscar_canciones(texto: &str) -> Result<Vec<Cancion>> {
     Ok(filas.into_iter().filter_map(cancion).collect())
 }
 
-/// Una playlist entera, con su nombre. La web las da de cien en cien.
 pub fn playlist(id: &str) -> Result<(String, Vec<Cancion>)> {
     let mut v = pedir("browse", json!({"browseId": format!("VL{id}")}))?;
     let nombre = primero(&v, "musicResponsiveHeaderRenderer")
@@ -114,7 +107,6 @@ pub fn playlist(id: &str) -> Result<(String, Vec<Cancion>)> {
         .to_owned();
     let mut r: Vec<Cancion> = vec![];
     for _ in 0..50 {
-        // Al final puede haber sugerencias, que no son de la lista.
         let trozo = primero(&v, "musicPlaylistShelfRenderer").or_else(|| primero(&v, "continuationItems")).or_else(|| primero(&v, "musicShelfRenderer"));
         let Some(trozo) = trozo else { break };
         let mut filas = vec![];
@@ -131,7 +123,6 @@ fn llano(s: &str) -> String {
     s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
-/// De lo encontrado, la grabación que de verdad es la canción del juego.
 fn mejor_del_juego(l: Vec<Cancion>, titulos: &[&str]) -> Option<Cancion> {
     let suyos: Vec<String> = titulos.iter().map(|t| llano(t)).filter(|t| !t.is_empty()).collect();
     let nota = |c: &Cancion| {
@@ -144,7 +135,6 @@ fn mejor_del_juego(l: Vec<Cancion>, titulos: &[&str]) -> Option<Cancion> {
         let otra_version = ["ver", "remix", "off vocal", "instrumental", "カラオケ", "karaoke", "cover", "size", "mix", "piano", "オルゴール"]
             .iter()
             .any(|x| crudo.contains(x) && !titulos.iter().any(|t| t.to_lowercase().contains(x)));
-        // Un título igual no basta: "Beyond" o "VOLTAGE" también son de otra gente.
         if !(de_uma && parecida) {
             return 0;
         }
@@ -160,7 +150,6 @@ fn mejor_del_juego(l: Vec<Cancion>, titulos: &[&str]) -> Option<Cancion> {
     mejor.map(|m| m.1)
 }
 
-/// Busca una canción del juego por su título original y, si no aparece, por el inglés: para sus «me gusta» y su letra.
 pub fn buscar_del_juego(original: &str, ingles: &str) -> Result<Cancion> {
     for (i, q) in [format!("{original} ウマ娘 プリティーダービー"), format!("{ingles} Umamusume"), original.to_owned()].iter().enumerate() {
         if i == 1 && original == ingles {
@@ -173,7 +162,6 @@ pub fn buscar_del_juego(original: &str, ingles: &str) -> Result<Cancion> {
     anyhow::bail!("«{ingles}» no está en YouTube Music")
 }
 
-/// La letra de un vídeo, si YouTube Music la tiene.
 pub fn letra(video: &str) -> Result<Option<crate::letras::Letra>> {
     let v = pedir("next", json!({"videoId": video}))?;
     let mut l = vec![];
@@ -186,7 +174,6 @@ pub fn letra(video: &str) -> Result<Option<crate::letras::Letra>> {
     Ok(crate::letras::de_youtube(&pedir("browse", json!({"browseId": id}))?))
 }
 
-/// El vídeo de una canción de Spotify, del ordenador o de otro programa: mismo título y misma duración.
 pub fn la_misma(c: &Cancion) -> Option<String> {
     let t = llano(&c.titulo);
     let l = buscar_canciones(&format!("{} {}", c.titulo, c.artista)).ok()?;
@@ -194,7 +181,6 @@ pub fn la_misma(c: &Cancion) -> Option<String> {
     l.iter().find(sirve).and_then(|x| if let Fuente::YouTube(v) = &x.fuente { Some(v.clone()) } else { None })
 }
 
-/// Los «me gusta» de un vídeo, tal como salen en su página.
 pub fn likes(video: &str) -> Result<u64> {
     let mut r = WEB
         .post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
@@ -210,7 +196,6 @@ fn contar_likes(pagina: &str) -> Option<u64> {
     resto.split(' ').next()?.replace(',', "").parse().ok()
 }
 
-/// La ventana de YouTube Music, que se abre la primera vez que hace falta.
 pub struct VentanaYt {
     proceso: Child,
     entrada: ChildStdin,

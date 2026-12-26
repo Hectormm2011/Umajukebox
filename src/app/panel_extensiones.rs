@@ -1,5 +1,3 @@
-//! El apartado de extensiones del navegador interno: elegirlas de Chrome o Edge, abrir sus opciones y quitarlas.
-
 use super::{App, Panel, pantalla::{BLANCO, GRIS}};
 use crate::{
     dibujo::{Lienzo, VERDE},
@@ -14,14 +12,12 @@ impl App {
         self.en.join("extensiones")
     }
 
-    /// Abre el panel y mira qué hay: las puestas y las de los navegadores de la persona.
     pub(super) fn ver_extensiones(&mut self) {
         self.panel = Some(Panel::Extensiones);
         let (en, idioma) = (self.carpeta_de_extensiones(), self.guardado.idioma);
         self.aparte(move || (extensiones::puestas(&en, idioma), extensiones::de_los_navegadores(idioma)), |a, r| (a.extensiones, a.extensiones_fuera) = r);
     }
 
-    /// Han cambiado: el navegador las lee al abrirse. Si está sonando algo suyo, no se corta.
     fn extensiones_cambiadas(&mut self) {
         self.yt_vieja = self.yt.is_some();
         if self.yt_vieja && !self.suena_yt() {
@@ -48,7 +44,6 @@ impl App {
 
     fn opciones_de_extension(&mut self, e: &Extension) {
         let Some(pagina) = e.opciones.clone() else { return };
-        // La recién puesta aún no está en el navegador que suena.
         if self.yt_vieja {
             return self.avisar(self.t("Funcionará desde la próxima canción de YouTube", "It'll work from the next YouTube song"));
         }
@@ -148,7 +143,6 @@ impl App {
         }
     }
 
-    /// Para las pruebas: `extension poner|quitar|opciones <carpeta o id>` o `extension contar`.
     pub(super) fn guion_extension(&mut self, dato: &str) {
         let (que, cual) = dato.split_once(' ').unwrap_or((dato, ""));
         let suya = self.extensiones.iter().find(|e| e.id == cual).cloned();

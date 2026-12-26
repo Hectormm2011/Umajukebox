@@ -1,9 +1,3 @@
-//! Amigos: quién es cada uno y los mensajes que se mandan. No hay servidor propio: los mensajes pasan por
-//! ntfy.sh, un servicio gratuito y sin cuentas que los guarda unas horas, y van cifrados de extremo a extremo.
-//!
-//! Cada uno tiene un par de claves X25519, y su ID es el resumen de la pública: quien conteste con otra clave
-//! no da el mismo ID, así que nadie puede hacerse pasar por él. El buzón también sale del ID.
-
 use crate::{cancion::{Cancion, Fuente, Playlist}, red::WEB};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
@@ -19,20 +13,15 @@ use std::{
 use x25519_dalek::{PublicKey, StaticSecret};
 
 const SERVIDOR: &str = "https://ntfy.sh";
-/// Sin las que se confunden: ni I ni L ni O ni U.
 const LETRAS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-/// Lo que guarda los mensajes el servicio: los más viejos son copias.
 const CADUCA: u64 = 13 * 3600;
-/// Con el cifrado y las letras, cada trozo cabe en los 4096 bytes de un mensaje.
 const TROZO: usize = 1900;
 const TROZOS: usize = 60;
 const CANCIONES: usize = 2000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Estado {
-    /// Le he pedido ser amigos y no ha contestado.
     Pedido,
-    /// Me lo pide.
     MeLoPide,
     Amigo,
 }
@@ -43,7 +32,6 @@ pub struct Amigo {
     pub nombre: String,
     pub estado: Estado,
     clave: Option<String>,
-    /// Cuándo se le pidió por última vez.
     #[serde(default)]
     pedido: u64,
 }
@@ -61,14 +49,11 @@ pub struct Amigos {
     secreto: String,
     pub nombre: String,
     pub conectado: bool,
-    /// Mandarles de vez en cuando lo que se pone.
     pub compartir: bool,
     pub lista: Vec<Amigo>,
     pub recibidas: Vec<Recibida>,
-    /// El último mensaje leído del buzón.
     desde: String,
     vistos: Vec<u64>,
-    /// Las playlists que están llegando a trozos.
     #[serde(skip)]
     a_medias: Vec<AMedias>,
 }
@@ -86,7 +71,6 @@ impl Default for Amigos {
     }
 }
 
-/// Una canción que también puede poner otro: las de los archivos de un PC no.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Compartida {
     tipo: String,
@@ -115,7 +99,6 @@ struct Sobre {
     m: Mensaje,
 }
 
-/// Lo que hay que contarle a la persona.
 #[derive(Debug, PartialEq)]
 pub enum Novedad {
     Pide(String),
@@ -124,7 +107,6 @@ pub enum Novedad {
     Playlist { de: String, nombre: String },
 }
 
-/// Un mensaje listo para mandar: el buzón y lo que se echa en él.
 pub type Carta = (String, String);
 
 pub fn ahora() -> u64 {
@@ -142,7 +124,6 @@ fn resumen(partes: &[&[u8]]) -> [u8; 32] {
 
 fn id_de(publica: &[u8; 32]) -> String {
     let r = resumen(&[b"umajukebox id 1", publica]);
-    // 16 letras de 5 bits.
     (0..16)
         .map(|i| {
             let bit = i * 5;
@@ -152,7 +133,6 @@ fn id_de(publica: &[u8; 32]) -> String {
         .collect()
 }
 
-/// Como lo haya escrito: con guiones, en minúsculas o confundiendo la O con el 0.
 pub fn leer_id(s: &str) -> Option<String> {
     let s: String = s
         .to_uppercase()
@@ -176,7 +156,6 @@ fn buzon(id: &str) -> String {
     format!("uj{}", r[..20].iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
-/// Lo que escriben otros: corto y sin caracteres raros.
 fn limpio(s: &str, n: usize) -> String {
     s.chars().filter(|c| !c.is_control() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).take(n).collect::<String>().trim().into()
 }
@@ -194,7 +173,6 @@ impl Compartida {
         r.valida().then_some(r)
     }
 
-    /// Viene de fuera: solo se acepta lo que se parece a una canción.
     fn valida(&self) -> bool {
         let letras = |s: &str| s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
         match self.tipo.as_str() {
@@ -209,7 +187,6 @@ impl Compartida {
         self.valida().then_some(())?;
         (self.titulo, self.artista) = (limpio(&self.titulo, 200), limpio(&self.artista, 200));
         self.duracion = if self.duracion.is_finite() { self.duracion.clamp(0.0, 86400.0) } else { 0.0 };
-        // Las carátulas, solo de donde las sirven YouTube y Spotify: la app las descarga sola.
         self.portada = self.portada.filter(|p| {
             let sitio = p.strip_prefix("https://").and_then(|p| p.split('/').next()).unwrap_or_default();
             p.len() < 600 && ["i.ytimg.com", "yt3.ggpht.com", "i.scdn.co"].contains(&sitio) || sitio.strip_suffix(".googleusercontent.com").is_some_and(letras_de_sitio)
@@ -217,7 +194,6 @@ impl Compartida {
         Some(self)
     }
 
-    /// El número de la canción, si es del juego: cada uno la tiene en su PC.
     pub fn del_juego(&self) -> Option<u32> {
         (self.tipo == "juego").then(|| self.id.parse().ok()).flatten()
     }
@@ -266,7 +242,6 @@ impl Amigos {
         Some(StaticSecret::from(<[u8; 32]>::try_from(B64.decode(&self.secreto).ok()?).ok()?))
     }
 
-    /// Mi ID; vacío si aún no se ha creado.
     pub fn id(&self) -> String {
         self.secreta().map_or(String::new(), |s| id_de(PublicKey::from(&s).as_bytes()))
     }
@@ -280,8 +255,6 @@ impl Amigos {
         self.lista.iter().find(|a| a.id == id)
     }
 
-    // ---------------------------------------------------------------- cifrado
-
     fn cerrar(&self, para: &str, clave: Option<&str>, m: Mensaje) -> Result<Carta> {
         let mia = self.secreta().context("Falta tu ID")?;
         let publica = PublicKey::from(&mia);
@@ -289,7 +262,6 @@ impl Amigos {
         b.extend(publica.as_bytes());
         let llave = match clave {
             Some(c) => compartida(&mia, &decodificar_clave(c)?)?,
-            // Todavía no se sabe su clave, solo su ID: esto lo pueden leer los que lo tengan.
             None => resumen(&[b"umajukebox hola 1", para.as_bytes()]),
         };
         let suelto: [u8; 24] = rand::random();
@@ -301,7 +273,6 @@ impl Amigos {
         Ok((buzon(para), B64.encode(b)))
     }
 
-    /// Quién lo manda, con su clave, y qué dice.
     fn abrir(&self, texto: &str) -> Option<(String, String, Sobre)> {
         let b = B64.decode(texto).ok()?;
         let (cabeza, resto) = b.split_at_checked(34)?;
@@ -316,12 +287,9 @@ impl Amigos {
         let datos = [cabeza, yo.as_bytes()].concat();
         let claro = XChaCha20Poly1305::new(&llave.into()).decrypt(XNonce::from_slice(suelto), Payload { msg: c, aad: &datos }).ok()?;
         let s: Sobre = serde_json::from_slice(&claro).ok()?;
-        // Con el sobre que puede leer cualquiera que tenga el ID solo se saluda.
         (cabeza[1] == 1 || matches!(s.m, Mensaje::Hola { .. })).then_some(())?;
         Some((id_de(&publica), B64.encode(publica), s))
     }
-
-    // ---------------------------------------------------------------- lo que hace la persona
 
     pub fn pedir(&mut self, id: &str) -> Result<Vec<Carta>> {
         let id = leer_id(id).context("Ese ID no está bien: son 16 letras y números")?;
@@ -347,11 +315,9 @@ impl Amigos {
         let Some(i) = self.lista.iter().position(|a| a.id == id) else { return vec![] };
         let a = self.lista.remove(i);
         self.recibidas.retain(|r| r.de != id);
-        // A quien se rechaza no se le dice nada.
         if a.estado == Estado::Amigo { self.cerrar(id, a.clave.as_deref(), Mensaje::Adios).into_iter().collect() } else { vec![] }
     }
 
-    /// Los que aún no han contestado puede que no abrieran la app a tiempo: se les pide otra vez.
     pub fn insistir(&mut self) -> Vec<Carta> {
         let viejos: Vec<String> = self.lista.iter().filter(|a| a.estado == Estado::Pedido && ahora() > a.pedido + 11 * 3600).map(|a| a.id.clone()).collect();
         viejos.iter().filter_map(|id| self.pedir(id).ok()).flatten().collect()
@@ -362,7 +328,6 @@ impl Amigos {
         self.cerrar(id, a.clave.as_deref(), Mensaje::Cancion(Compartida::nueva(c)?)).ok()
     }
 
-    /// Los mensajes, y cuántas canciones van: los archivos del PC se quedan aquí.
     pub fn mandar_playlist(&self, id: &str, p: &Playlist) -> Result<(Vec<Carta>, usize)> {
         let a = self.de(id).filter(|a| a.estado == Estado::Amigo).context("Todavía no sois amigos")?;
         let l: Vec<Compartida> = p.canciones.iter().filter_map(Compartida::nueva).take(CANCIONES).collect();
@@ -377,9 +342,6 @@ impl Amigos {
         Ok((cartas.collect::<Result<_>>()?, l.len()))
     }
 
-    // ---------------------------------------------------------------- lo que llega
-
-    /// Atiende un mensaje del buzón: qué contar y qué contestar.
     pub fn recibir(&mut self, id_mensaje: &str, texto: &str) -> (Option<Novedad>, Vec<Carta>) {
         self.desde = id_mensaje.chars().filter(|c| c.is_ascii_alphanumeric()).take(40).collect();
         let nada = (None, vec![]);
@@ -407,7 +369,6 @@ impl Amigos {
                         if estado == Some(Estado::MeLoPide) {
                             return nada;
                         }
-                        // Nos lo hemos pedido los dos, o no le llegó mi respuesta.
                         let cartas = self.aceptar(&de).unwrap_or_default();
                         ((estado == Some(Estado::Pedido)).then_some(Novedad::YaAmigos(nombre)), cartas)
                     }
@@ -425,7 +386,6 @@ impl Amigos {
                 nada
             }
             Mensaje::Cancion(c) => {
-                // Una petición es para ahora, no para mañana.
                 let fresca = ahora() < s.cuando + 900;
                 (c.sanear().filter(|_| fresca).map(|cancion| Novedad::Cancion { de, cancion }), vec![])
             }
@@ -481,9 +441,6 @@ fn compartida(mia: &StaticSecret, suya: &[u8; 32]) -> Result<[u8; 32]> {
     Ok(resumen(&[b"umajukebox amigos 1", comun.as_bytes(), &a, &b]))
 }
 
-// -------------------------------------------------------------------- la red
-
-/// Los manda uno detrás de otro, esperando si el servicio pide calma.
 pub fn mandar(cartas: Vec<Carta>) -> Result<()> {
     for (buzon, texto) in cartas {
         for intento in 0.. {
@@ -499,9 +456,7 @@ pub fn mandar(cartas: Vec<Carta>) -> Result<()> {
     Ok(())
 }
 
-/// Escucha el buzón hasta que `turno` cambie. Llama a `llega` con el número y el texto de cada mensaje.
 pub fn escuchar(buzon: String, desde: String, turno: Arc<AtomicU64>, llega: impl Fn(String, String) + Send + 'static) {
-    /// Como WEB, pero la respuesta no se acaba nunca: se corta cada cuatro minutos y se vuelve a pedir.
     static LARGA: LazyLock<ureq::Agent> = LazyLock::new(|| {
         let c = WEB.config().clone();
         let tls = c.tls_config().clone();
@@ -589,12 +544,10 @@ mod pruebas {
             echar(&mut ana, si)
         };
         assert_eq!(n, [Novedad::YaAmigos("Leo".into())]);
-        // Una canción, y la misma carta otra vez.
         let c = ana.mandar_cancion(&leo.id(), &yt(1)).unwrap();
         assert!(eva.recibir("x", &c.1).0.is_none() && eva.abrir(&c.1).is_none(), "no es para Eva");
         assert_eq!(echar(&mut leo, vec![c.clone()]).0.len(), 1);
         assert_eq!(echar(&mut leo, vec![c]).0.len(), 0);
-        // Una playlist larga, con los trozos desordenados y un archivo del PC, que no va.
         let mut l: Vec<_> = (0..300).map(yt).collect();
         l.push(Cancion { fuente: Fuente::Archivo("C:/secreto/mia.mp3".into()), portada: None, ..yt(0) });
         let (mut cartas, cuantas) = ana.mandar_playlist(&leo.id(), &Playlist { nombre: "Para correr".into(), canciones: l, ..Default::default() }).unwrap();
@@ -602,7 +555,6 @@ mod pruebas {
         cartas.reverse();
         assert_eq!(echar(&mut leo, cartas).0.len(), 1);
         assert_eq!((leo.recibidas[0].canciones.len(), leo.recibidas[0].canciones[7].cancion()), (300, Some(yt(7))));
-        // Quien no es amigo no puede mandar nada, aunque sepa el ID.
         eva.pedir(&leo.id()).unwrap();
         let falsa = eva.cerrar(&leo.id(), Some(&B64.encode(PublicKey::from(&leo.secreta().unwrap()).as_bytes())), Mensaje::Cancion(Compartida::nueva(&yt(2)).unwrap())).unwrap();
         assert_eq!(echar(&mut leo, vec![falsa]).0.len(), 0);

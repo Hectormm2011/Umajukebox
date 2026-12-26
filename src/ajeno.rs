@@ -1,19 +1,13 @@
-//! Modelos que no son del juego (.glb o .vrm): se colocan de pie, a su tamaño y mirando al frente, y los
-//! bailes de las chibis se pasan a su esqueleto, aunque sus huesos se llamen y estén puestos de otra manera.
-
 use crate::modelo::{Canal, Modelo, Propiedad};
 use anyhow::{Context, Result, ensure};
 use glam::{Mat4, Quat, Vec3};
 use serde_json::Value;
 use std::{collections::HashMap, path::Path};
 
-/// Lo que mide una uma normal, en las unidades de sus modelos.
 const ALTURA: f32 = 1.6;
 const POR_SEGUNDO: f32 = 30.0;
-/// Los huesos con los que baila un modelo ajeno, del tronco a las puntas: así se llaman en el juego.
 const HUESOS: [&str; 6] = ["Shoulder", "Arm", "Elbow", "Wrist", "Thigh", "Knee"];
 
-/// `chibi`: una del juego, para sus bailes. Dice también si las medidas son de chibi.
 pub fn cargar(ruta: &Path, mut chibi: Modelo) -> Result<(Modelo, bool)> {
     let mut m = Modelo::cargar(ruta)?;
     ensure!(!m.mallas.is_empty(), "Ese archivo no tiene ningún modelo");
@@ -24,7 +18,6 @@ pub fn cargar(ruta: &Path, mut chibi: Modelo) -> Result<(Modelo, bool)> {
         let (a, b) = (sitio(&m, "Hip").unwrap(), sitio(&chibi, "Hip").unwrap());
         let alto = |m: &Modelo, i: usize| m.postura(&[])[i].w_axis.y;
         let es_chibi = (0.7..1.4).contains(&(alto(&m, a) / alto(&chibi, b)));
-        // Los programas de 3D pueden cambiar hacia dónde mira cada hueso: entonces no valen los mismos giros.
         let igual = chibi.nodos.iter().filter(|n| n.nombre.ends_with(['L', 'R'])).all(|n| sitio(&m, &n.nombre).is_none_or(|i| m.nodos[i].r.angle_between(n.r) < 0.05));
         if !igual {
             let pares = chibi.nodos.iter().enumerate().filter_map(|(j, n)| Some((sitio(&m, &n.nombre)?, j))).collect();
@@ -40,16 +33,13 @@ pub fn cargar(ruta: &Path, mut chibi: Modelo) -> Result<(Modelo, bool)> {
     let pares: HashMap<usize, usize> = suyos.iter().filter_map(|(n, &i)| Some((i, sitio(&chibi, n)?))).collect();
     let sabe_bailar = ["Hip", "Arm_L", "Arm_R", "Thigh_L", "Thigh_R"].iter().all(|n| suyos.contains_key(*n));
     colocar(&mut m, sabe_bailar.then_some(&suyos));
-    // Sin un esqueleto que se entienda, sale quieto.
     pasar_bailes(&mut m, &mut chibi, &if sabe_bailar { pares } else { HashMap::new() });
     Ok((m, false))
 }
 
-/// De pie en el suelo, en el centro, mirando al frente y con la altura de una uma.
 fn colocar(m: &mut Modelo, huesos: Option<&HashMap<String, usize>>) {
     let quieto = m.postura(&[]);
     let punto = |n: &str| huesos.and_then(|h| h.get(n)).map(|&i| quieto[i].w_axis.truncate());
-    // De frente se tiene la izquierda hacia la X positiva. Los .vrm antiguos vienen de espaldas.
     let giro = match (punto("Arm_L"), punto("Arm_R")) {
         (Some(a), Some(b)) if (a - b).with_y(0.0).length() > 1e-5 => {
             let d = a - b;
@@ -68,17 +58,14 @@ fn colocar(m: &mut Modelo, huesos: Option<&HashMap<String, usize>>) {
         }
     }
     let k = ALTURA / (b.y - a.y).max(1e-6);
-    // El centro es el del cuerpo, no el de lo que lleve en la mano.
     let centro = huesos.map_or((a + b) / 2.0, |h| quieto[h["Hip"]].w_axis.truncate());
     m.raiz = Mat4::from_scale(Vec3::splat(k)) * Mat4::from_translation(-Vec3::new(centro.x, a.y, centro.z)) * m.raiz;
 }
 
-/// Convierte todos los bailes. `pares`: qué hueso del juego guía a cada uno de los suyos.
 fn pasar_bailes(m: &mut Modelo, chibi: &mut Modelo, pares: &HashMap<usize, usize>) {
     let giro = |g: &Mat4| g.to_scale_rotation_translation().1.normalize();
     let (aqui, alli) = (m.postura(&[]), chibi.postura(&[]));
     let hijo_de = |i: usize| {
-        // El que sigue en la cadena: del hombro al codo, del codo a la muñeca…
         let siguiente = m.orden.iter().copied().find(|&h| {
             let mut p = m.nodos[h].padre;
             while let Some(x) = p.filter(|x| *x != i && !pares.contains_key(x)) {
@@ -88,7 +75,6 @@ fn pasar_bailes(m: &mut Modelo, chibi: &mut Modelo, pares: &HashMap<usize, usize
         });
         siguiente.map(|h| (h, pares[&h]))
     };
-    // Lo que hay que girar la postura de reposo de cada uno para que sea como la del juego: brazos en cruz o caídos.
     let mut ajuste: HashMap<usize, Quat> = HashMap::new();
     for &i in &m.orden {
         let Some(&j) = pares.get(&i) else { continue };
@@ -109,10 +95,8 @@ fn pasar_bailes(m: &mut Modelo, chibi: &mut Modelo, pares: &HashMap<usize, usize
         };
         ajuste.insert(i, a.unwrap_or(Quat::IDENTITY));
     }
-    // La cadera se mueve en proporción a lo largas que son sus piernas.
     let cadera = pares.iter().find(|(_, j)| chibi.nodos[**j].nombre == "Hip").map(|(&i, &j)| (i, j));
     let k = cadera.map_or(1.0, |(i, j)| aqui[i].w_axis.y / alli[j].w_axis.y.max(1e-6));
-    // Las caras se cambian enseñando una u otra: valen tal cual para las que se llamen igual.
     let caras: HashMap<&str, usize> = m.nodos.iter().enumerate().map(|(i, n)| (n.nombre.as_str(), i)).collect();
     let mut hechas = HashMap::new();
     for (nombre, a) in &chibi.animaciones {
@@ -122,7 +106,6 @@ fn pasar_bailes(m: &mut Modelo, chibi: &mut Modelo, pares: &HashMap<usize, usize
         let mut mueve = vec![];
         for &t in &tiempos {
             let baila = chibi.postura(&[crate::modelo::Capa { nombre, tiempo: t, peso: 1.0 }]);
-            // De arriba abajo: el giro de cada hueso se cuenta desde el de su padre, ya movido.
             let mut global = vec![Mat4::IDENTITY; m.nodos.len()];
             for &i in &m.orden {
                 let padre = m.nodos[i].padre.map_or(m.raiz, |p| global[p]);
@@ -155,9 +138,6 @@ fn pasar_bailes(m: &mut Modelo, chibi: &mut Modelo, pares: &HashMap<usize, usize
     m.que_no_falte_la_cara();
 }
 
-// -------------------------------------------------------------------- qué hueso es cada uno
-
-/// Lo que lleva apuntado un .glb aparte de lo que entiende la biblioteca.
 fn json_de(ruta: &Path) -> Option<Value> {
     let b = std::fs::read(ruta).ok()?;
     if !b.starts_with(b"glTF") {
@@ -190,7 +170,6 @@ fn huesos_de_vrm(ruta: &Path) -> Option<HashMap<String, usize>> {
     (!r.is_empty()).then_some(r)
 }
 
-/// Mixamo, Blender, Unity, 3ds Max, MMD… cada uno llama a los huesos a su manera, pero se parecen.
 fn huesos_por_nombre(m: &Modelo) -> HashMap<String, usize> {
     let mut r: HashMap<String, usize> = HashMap::new();
     let mut tronco = vec![];
@@ -213,7 +192,6 @@ fn huesos_por_nombre(m: &Modelo) -> HashMap<String, usize> {
 }
 
 fn que_hueso(nombre: &str) -> Option<(&'static str, &'static str)> {
-    // «LeftUpLeg» → «left up leg», para no confundir trozos de palabras.
     let mut s = String::new();
     let mut antes = ' ';
     for c in nombre.rsplit(':').next()?.chars() {
@@ -275,13 +253,9 @@ fn que_hueso(nombre: &str) -> Option<(&'static str, &'static str)> {
     ))
 }
 
-// -------------------------------------------------------------------- texturas
-
-/// Las texturas de un modelo cualquiera pueden ser enormes, faltar, o llevar en la transparencia otra cosa.
 fn preparar_imagenes(m: &mut Modelo, ruta: &Path) -> Result<()> {
     const TOPE: u32 = 1024;
     let doc = json_de(ruta).context("Ese archivo está dañado")?;
-    // Qué hace cada material con la transparencia, y su color.
     let vacio = vec![];
     let materiales = doc["materials"].as_array().unwrap_or(&vacio);
     let mut i = 0;
@@ -293,7 +267,6 @@ fn preparar_imagenes(m: &mut Modelo, ruta: &Path) -> Result<()> {
             i += 1;
             let cual = p["material"].as_u64().map(|x| x as usize);
             let mat = cual.and_then(|x| materiales.get(x));
-            // Lo transparente va en el orden que diga el modelo: los brillos, encima del ojo.
             let cola = cual.and_then(|x| doc["extensions"]["VRM"]["materialProperties"][x]["renderQueue"].as_i64())
                 .or(mat.and_then(|x| x["extensions"]["VRMC_materials_mtoon"]["renderQueueOffsetNumber"].as_i64()));
             turno[i - 1] = (malla.mezcla, cola.unwrap_or(0));
@@ -362,7 +335,6 @@ mod pruebas_con_modelos {
     use super::*;
     use crate::modelo::Capa;
 
-    /// AJENOS: el original y, detrás, el mismo con otro esqueleto. Tienen que bailar igual.
     #[test]
     #[ignore = "necesita los modelos sacados del juego"]
     fn bailan_igual() {
@@ -371,7 +343,6 @@ mod pruebas_con_modelos {
         let (uno, _) = cargar(Path::new(&l[1]), chibi()).unwrap();
         for otro in &l[2..] {
             let (mut dos, _) = cargar(Path::new(otro), chibi()).unwrap();
-            // Se les da a todos la misma altura, y esta es más baja.
             let alto = |m: &Modelo, n: &[&str]| m.postura(&[])[m.nodos.iter().position(|x| n.contains(&x.nombre.as_str())).unwrap()].w_axis.y;
             let hip = huesos_de_vrm(Path::new(otro)).map_or("mixamorig:Hips".into(), |h| dos.nodos[h["Hip"]].nombre.clone());
             dos.escala = alto(&uno, &["Hip"]) / alto(&dos, &[&hip]);

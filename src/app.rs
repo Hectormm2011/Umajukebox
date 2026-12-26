@@ -1,5 +1,3 @@
-//! La aplicación: qué suena, qué viene después, quién baila y cómo se ve.
-
 mod letra;
 mod panel_amigos;
 mod panel_extensiones;
@@ -50,10 +48,8 @@ struct Personaje {
     comentarios_en: Vec<String>,
     #[serde(default)]
     comentarios_jp: Vec<String>,
-    /// Los no jugables: en el juego solo existen a tamaño normal.
     #[serde(default)]
     sin_chibi: bool,
-    /// Aparte del uniforme, que lo tienen todos.
     #[serde(default)]
     trajes: Vec<Traje>,
 }
@@ -65,14 +61,11 @@ struct Traje {
     nombre_jp: String,
 }
 
-/// Una canción de la caja de música del juego.
 #[derive(Deserialize)]
 struct DelJuego {
     id: u32,
-    /// Dónde tiene el juego su música; vacío si aún no la ha descargado.
     #[serde(default)]
     archivo: PathBuf,
-    /// Si el juego trae su letra.
     #[serde(default)]
     letra: bool,
     titulo_en: String,
@@ -93,7 +86,6 @@ struct Baile {
 
 #[derive(Deserialize)]
 struct Datos {
-    /// La carpeta de la que salieron, para volver a por los personajes.
     #[serde(default)]
     juego: String,
     personajes: Vec<Personaje>,
@@ -102,13 +94,11 @@ struct Datos {
     canciones: Vec<DelJuego>,
 }
 
-/// Lo que comparten la app y el dibujo en 3D.
 struct Escena {
     motor: Motor,
     chibi_nuevo: Option<Arc<Modelo>>,
     letrero_nuevo: Option<(u32, Vec<u8>)>,
     postura: Option<(Arc<Modelo>, Vec<Mat4>)>,
-    /// Lo que ha tardado el 3D del último fotograma, en ms.
     tardado: f32,
 }
 
@@ -118,11 +108,9 @@ enum Fase {
     Bucle,
     Salida,
     Quieta,
-    /// El de agradecer un Umazing!
     Gesto,
 }
 
-/// Qué movimiento toca y la mezcla con el anterior.
 struct Danza {
     baile: String,
     fase: Fase,
@@ -132,7 +120,6 @@ struct Danza {
 
 const FUNDIDO: f64 = 0.22;
 
-/// Lo que se encoge un modelo normal para ser tan alto como un chibi.
 const ENTRE_CHIBIS: f32 = 0.66;
 
 impl Danza {
@@ -184,7 +171,6 @@ struct Lista {
     canciones: Vec<Cancion>,
     buscando: bool,
     error: Option<String>,
-    /// Para no mezclar la respuesta de una búsqueda vieja con la nueva.
     turno: u64,
 }
 
@@ -207,23 +193,17 @@ pub struct App {
     letra: letra::DeLaCancion,
     mods: Vec<Mod>,
     nueva: Option<novedades::Nueva>,
-    /// Cuánto se ha bajado de ella, si se está bajando.
     bajando: Option<f32>,
-    /// Cuándo volver a mirar si hay otra.
     version_a: f64,
     amigos: Amigos,
-    /// Cambia al conectarse o desconectarse: lo que escuchaba antes se retira.
     amigos_turno: Arc<std::sync::atomic::AtomicU64>,
     escribiendo: panel_amigos::Escribiendo,
-    /// El que se va a borrar si se vuelve a pulsar.
     borrar_mod: Option<PathBuf>,
     despensa: Arc<crate::despensa::Despensa>,
     audios: HashMap<String, PathBuf>,
-    /// Desde cuándo se espera al personaje que viene.
     llega: Option<f64>,
     ctx: egui::Context,
     base: PathBuf,
-    /// Donde se guarda todo lo de la persona.
     en: PathBuf,
     guardado: Guardado,
     guardar_a: Option<f64>,
@@ -242,15 +222,11 @@ pub struct App {
     yt: Option<VentanaYt>,
     yt_avisos: (mpsc::Sender<Aviso>, mpsc::Receiver<Aviso>),
     yt_visible: bool,
-    /// Las opciones de una extensión están abiertas.
     yt_opciones: bool,
-    /// Han cambiado las extensiones: con la próxima canción se abre otra vez.
     yt_vieja: bool,
     extensiones: Vec<Extension>,
     extensiones_fuera: Vec<Extension>,
-    /// Las que el navegador no ha querido.
     extensiones_mal: HashSet<String>,
-    /// El que dice tener la web (0..100); se enseña en las pruebas.
     yt_volumen: f32,
     spotify: mpsc::Sender<TareaSp>,
     sp_conectado: bool,
@@ -258,55 +234,38 @@ pub struct App {
     sp_visto: bool,
     sp_consulta: f64,
     sp_ocupado: bool,
-    /// La lista de Spotify que se está viendo: (nombre, id).
     sp_abierta: Option<(String, String)>,
 
-    /// Cuál de `guardado.playlists` se está viendo.
     playlist: usize,
     trayendo: bool,
-    /// Se ha pulsado «Borrar» una vez y falta confirmarlo.
     borrar_seguro: bool,
 
     actual: Option<Cancion>,
     turno: u64,
     ajena: bool,
     pasadas: Vec<Cancion>,
-    /// Las que vuelven a sonar por ir atrás: los amigos ya las recibieron, si les tocaba.
     ya_contadas: Vec<Fuente>,
     segundo: f32,
     duracion: f32,
     pausada: bool,
     cargando: bool,
     anuncio: bool,
-    /// El anuncio ya tiene puesto su botón de saltar.
     saltable: bool,
-    /// Se sabe dónde está ese botón: se puede enseñar encima de la caja.
     boton_de_yt: bool,
-    /// El sitio que se le ha dado, en píxeles de la ventana.
     recuadro: Option<[i32; 4]>,
-    /// Ya se ve, y desde cuándo se espera.
     recuadro_puesto: bool,
     recuadro_desde: f64,
-    /// El identificador de esta ventana.
     ventana: isize,
-    /// La que ya se ha llevado su Umazed! desde que empezó a sonar.
     umazed_a: Option<(Fuente, String)>,
-    /// Cuándo se puso la que suena.
     puesta_a: f64,
-    /// La última vez que hizo falta la ventana de YouTube Music.
     yt_util: f64,
-    /// La imagen que ha puesto el usuario detrás de la caja.
     pared: Option<egui::TextureHandle>,
-    /// Si YouTube frena las consultas, hasta cuándo no se le pregunta más.
     likes_a: f64,
     fallos: u32,
 
     personaje: u32,
-    /// El que lleva puesto: ver traje_de.
     traje: String,
-    /// Cuántos modelos se han pedido, para quedarse solo con el último.
     vez: u32,
-    /// Cómo va la tela del modelo, y de cuándo es.
     vaiven: (f64, crate::tela::Vaiven),
     comentario: String,
     danza: Danza,
@@ -319,7 +278,6 @@ pub struct App {
 
     panel: Option<Panel>,
     pestana: Pestana,
-    /// Cuál está marcada en la ventana de pedir (posición en la lista de su pestaña).
     elegida: usize,
     textos: HashMap<Pestana, String>,
     listas: HashMap<Pestana, Lista>,
@@ -330,17 +288,13 @@ pub struct App {
     inicio: f64,
     reloj: std::time::Instant,
     medida: Medida,
-    /// Pulsaciones simuladas de las pruebas, una por fotograma.
     toques: std::collections::VecDeque<egui::Event>,
 }
 
-/// Cuánto tarda cada fotograma, para las pruebas.
 #[derive(Default)]
 struct Medida {
     ultimo: Option<std::time::Instant>,
-    /// Entre un fotograma y el siguiente, en ms.
     entre: Vec<f32>,
-    /// Lo que se trabaja en cada parte, en ms: lógica, interfaz y 3D.
     partes: [Vec<f32>; 3],
 }
 
@@ -359,7 +313,6 @@ fn leer_datos(base: &std::path::Path, juego: &str) -> Result<Datos> {
     Ok(serde_json::from_slice(&std::fs::read(base.join("modelos").join(juego).join("jukebox/datos.json"))?)?)
 }
 
-/// La música de las canciones del juego que ya estén descargadas, de cualquiera de las dos versiones.
 fn audios(base: &std::path::Path) -> HashMap<String, PathBuf> {
     let todas = ["global", "jp"].iter().filter_map(|j| leer_datos(base, j).ok()).flat_map(|d| d.canciones);
     todas.filter(|c| c.archivo.exists()).map(|c| (c.id.to_string(), c.archivo)).collect()
@@ -521,8 +474,6 @@ impl App {
         Ok(app)
     }
 
-    /// De lo que viene del juego, lo que se lee en el idioma puesto. El juego no está en español:
-    /// ahí se usa el inglés, que trae los nombres en nuestras letras.
     fn del_juego<'a>(&self, ingles: &'a str, japones: &'a str) -> &'a str {
         if self.guardado.idioma == Idioma::Japones && !japones.is_empty() { japones } else { ingles }
     }
@@ -532,7 +483,6 @@ impl App {
         if n.is_empty() { &p.nombre } else { n }
     }
 
-    /// Las canciones del juego guardadas llevan el título del idioma que había al pedirlas: se pone el de ahora.
     fn titular(&mut self) {
         let jp = self.guardado.idioma == Idioma::Japones;
         let titulos: HashMap<String, String> =
@@ -569,7 +519,6 @@ impl App {
         }
     }
 
-    /// Segundos desde que se abrió. El reloj de egui se para con la ventana minimizada.
     fn ahora(&self) -> f64 {
         self.reloj.elapsed().as_secs_f64()
     }
@@ -590,7 +539,6 @@ impl App {
         }
     }
 
-    /// `datos/fondo` es una copia de la imagen elegida: así da igual si luego se mueve o se borra.
     fn cargar_pared(&mut self) {
         let copia = self.en.join("fondo");
         if copia.exists() {
@@ -604,7 +552,6 @@ impl App {
     fn poner_pared(&mut self, ruta: PathBuf) {
         let copia = self.en.join("fondo");
         let guardar = move || {
-            // Primero se abre: una que no valga no debe llevarse por delante la que había.
             let i = crate::imagenes::pared(&ruta)?;
             if let Some(d) = copia.parent() {
                 std::fs::create_dir_all(d)?;
@@ -629,7 +576,6 @@ impl App {
         self.pared = None;
     }
 
-    /// Hace algo lento en otro hilo y aplica el resultado cuando llegue.
     fn aparte<T: Send + 'static>(&self, trabajo: impl FnOnce() -> T + Send + 'static, luego: impl FnOnce(&mut App, T) + Send + 'static) {
         let (tx, ctx) = (self.mandar_cambio.clone(), self.ctx.clone());
         std::thread::spawn(move || {
@@ -650,9 +596,6 @@ impl App {
         }));
     }
 
-    // ---------------------------------------------------------------- versiones nuevas
-
-    /// Al empezar y una vez al día.
     fn mirar_version(&mut self) {
         let ahora = self.ahora();
         if novedades::REPO.is_empty() || !self.guardado.buscar_version || ahora - self.inicio < self.version_a {
@@ -672,7 +615,7 @@ impl App {
     fn actualizar(&mut self) {
         let Some(n) = self.nueva.clone().filter(|_| self.bajando.is_none()) else { return };
         if !crate::preparar::hay_extractor(&self.base) {
-            return crate::abrir_web(&n.pagina); // no está instalada con el .msi
+            return crate::abrir_web(&n.pagina);
         }
         self.bajando = Some(0.0);
         let (tx, ctx) = (self.mandar_cambio.clone(), self.ctx.clone());
@@ -692,13 +635,10 @@ impl App {
         );
     }
 
-    // ---------------------------------------------------------------- personajes
-
     fn ficha(&self) -> &Personaje {
         self.datos.personajes.iter().find(|p| p.id == self.personaje).unwrap_or(&self.datos.personajes[0])
     }
 
-    /// El identificador del traje con el que sale; vacío, el uniforme.
     fn traje_de(&self, id: u32) -> String {
         let suyos = self.datos.personajes.iter().find(|p| p.id == id).map_or(&[][..], |p| &p.trajes);
         match self.guardado.trajes.get(&id) {
@@ -714,7 +654,6 @@ impl App {
         self.vestir();
     }
 
-    /// Vuelve a cargar el personaje si le toca otro traje.
     fn vestir(&mut self) {
         if self.traje != self.traje_de(self.personaje) {
             self.cargar_personaje();
@@ -731,7 +670,6 @@ impl App {
         self.despensa.ultima.store(vez, std::sync::atomic::Ordering::Relaxed);
         let entero = self.guardado.modelo_normal;
         let sin_chibi = self.ficha().sin_chibi;
-        // Quien no tiene chibi baila con los movimientos de otro.
         let de_mod = self.mods.iter().find(|m| m.traje() == traje).and_then(|m| m.cuerpo()).map(|(chibi, _, t)| (chibi, t));
         let (mods, propio) = self.con_que_mods(id, &traje);
         let maestro = if sin_chibi { self.datos.personajes.iter().find(|p| !p.sin_chibi).map_or(id, |p| p.id) } else { id };
@@ -745,7 +683,6 @@ impl App {
                 m.escala = escala * if entero || es_chibi { 1.0 } else { ENTRE_CHIBIS };
                 return Ok(m);
             }
-            // Un cuerpo del juego cambiado, como traje aparte: solo existe en uno de los dos tamaños.
             if let Some((chibi, traje)) = de_mod {
                 let mut m = traer(format!("{}/{id}{}", if chibi { "trajes" } else { "normales" }, if sin_chibi { String::new() } else { format!("_{traje}") }))?;
                 if chibi { m.bailar_como(uniforme) } else { m.bailar_como_chibi(uniforme) }
@@ -807,7 +744,6 @@ impl App {
         };
     }
 
-    /// Cada canción tiene siempre su bailarina, su color de luces y su comentario.
     fn estrenar(&mut self, c: &Cancion) {
         let n = numero((&c.titulo, &c.artista));
         let id = self.guardado.personaje.filter(|p| self.datos.personajes.iter().any(|x| x.id == *p));
@@ -825,7 +761,6 @@ impl App {
     }
 
     fn otro_baile(&self) -> Option<String> {
-        // Los tipos de baile del juego van por clase de canción; el color de la luz hace de clase.
         if let Some(b) = self.guardado.baile.as_ref().filter(|b| self.datos.bailes.iter().any(|x| x.nombre == **b)) {
             return Some(b.clone());
         }
@@ -838,14 +773,12 @@ impl App {
 
     fn bailar(&mut self) {
         let ahora = self.ahora();
-        // Al elegir baile también se mueve, aunque no suene nada: así se ve cómo es.
         let baila = self.sonando() || matches!(self.panel, Some(Panel::Bailes | Panel::Trajes));
         let dura = self.duraciones.get(&self.danza.clip()).copied().unwrap_or(1.0).max(0.05) as f64;
         let lleva = ahora - self.danza.desde;
         match self.danza.fase {
             Fase::Quieta if baila => self.danza_nueva(),
             Fase::Entrada if lleva >= dura => {
-                // Sin saltos: el bucle empieza justo donde acaba la entrada.
                 self.danza.cambiar(Fase::Bucle, None, ahora);
                 self.danza.antes = None;
             }
@@ -856,7 +789,6 @@ impl App {
                     self.danza.cambiar(Fase::Salida, None, ahora);
                 }
             }
-            // Y sigue con lo que estaba bailando.
             Fase::Gesto if lleva >= dura => self.danza.cambiar(if baila { Fase::Entrada } else { Fase::Quieta }, None, ahora),
             Fase::Salida if lleva >= dura => {
                 if baila { self.danza_nueva() } else { self.danza.cambiar(Fase::Quieta, None, ahora) }
@@ -883,9 +815,6 @@ impl App {
         self.escena.lock().unwrap().postura = Some((m.clone(), p));
     }
 
-    // ---------------------------------------------------------------- reproducir
-
-    /// Se muestra lo de otro programa solo si la caja no tiene nada propio puesto.
     fn en_externo(&self) -> Option<&Externo> {
         self.externo.as_ref().filter(|_| self.actual.is_none() && self.guardado.escuchar_otros)
     }
@@ -934,7 +863,6 @@ impl App {
             self.callar();
         }
         if self.actual.is_none() && self.externo.as_ref().is_some_and(|e| e.sonando) && self.guardado.escuchar_otros {
-            // Que no suenen dos cosas a la vez.
             let _ = self.mandos.send(Mando::Alternar);
         }
         self.turno += 1;
@@ -967,7 +895,7 @@ impl App {
                 self.con_spotify(
                     move |s| {
                         s.poner(&uri)?;
-                        let _ = s.volumen(v); // hay aparatos que no lo permiten
+                        let _ = s.volumen(v);
                         Ok::<_, anyhow::Error>(())
                     },
                     move |a, r| {
@@ -1024,16 +952,13 @@ impl App {
         Ok(())
     }
 
-    /// El archivo del juego con la música de `modelos/musica/<id>.ogg`, que es como se guardan sus canciones.
     fn audio_del_juego(&self, p: &std::path::Path) -> Option<PathBuf> {
         let suya = p.parent()?.ends_with("modelos/musica");
         self.audios.get(p.file_stem()?.to_str()?).filter(|r| suya && r.exists()).cloned()
     }
 
-    /// El navegador interno, abierto si no lo estaba.
     fn abrir_yt(&mut self) -> Result<&mut VentanaYt> {
         if self.yt.is_none() {
-            // Un perfil propio: no toca el navegador de la persona.
             let d = self.en.join("navegador");
             std::fs::create_dir_all(&d)?;
             self.yt = Some(VentanaYt::abrir(&d, &self.en.join("extensiones"), self.yt_avisos.0.clone(), self.ctx.clone())?);
@@ -1043,9 +968,8 @@ impl App {
 
     fn cerrar_yt(&mut self) {
         if let Some(y) = self.yt.take() {
-            // Canal nuevo: lo que aún diga la vieja al cerrarse ya no va con nadie.
             self.yt_avisos = mpsc::channel();
-            std::thread::spawn(move || drop(y)); // espera a que se cierre
+            std::thread::spawn(move || drop(y));
         }
         (self.yt_visible, self.yt_opciones, self.yt_vieja) = (false, false, false);
         (self.recuadro, self.recuadro_puesto) = (None, false);
@@ -1065,10 +989,8 @@ impl App {
         y.mandar(&Orden::Poner(id))
     }
 
-    /// Una canción no ha podido sonar: se dice y se pasa a la siguiente, sin entrar en bucle.
     fn fallo(&mut self, s: String) {
         self.avisar(s);
-        // Lo que no ha llegado a sonar no cuenta como escuchado.
         if let Some(c) = &self.actual {
             self.guardado.historial.retain(|a| a.cancion.fuente != c.fuente || a.veces > 1 || a.umazed > 0);
         }
@@ -1077,15 +999,12 @@ impl App {
         if self.fallos < 3 && (!self.guardado.cola.is_empty() || self.guardado.peticiones_ajenas) {
             let mala = self.actual.as_ref().map(|c| c.fuente.clone());
             self.siguiente();
-            // Si no, «Atrás» volvería siempre a la que no suena.
             self.pasadas.retain(|c| Some(&c.fuente) != mala.as_ref());
         } else {
             self.pausada = true;
         }
     }
 
-    /// La ventana de YouTube Music es un navegador entero, con lo que gasta: sin canciones suyas
-    /// puestas ni esperando, se cierra. La siguiente la vuelve a abrir.
     fn cerrar_yt_ociosa(&mut self) {
         let suya = |c: Option<&Cancion>| c.is_some_and(|c| matches!(c.fuente, Fuente::YouTube(_)));
         let ahora = self.ahora();
@@ -1096,10 +1015,8 @@ impl App {
         }
     }
 
-    /// La canción ha llegado al final: otra vez, si está el bucle puesto, o la que toque.
     fn acabada(&mut self) {
         match self.actual.clone() {
-            // Lo que se acaba nada más empezar no se repite: sería un bucle sin fin.
             Some(c) if self.guardado.en_bucle && self.ahora() - self.puesta_a > 1.0 => {
                 let (dado, ajena) = (self.umazed_a.take(), self.ajena);
                 self.poner(c, ajena);
@@ -1132,7 +1049,6 @@ impl App {
         }
     }
 
-    /// Con qué nombre se guardan los «me gusta» de una canción; solo las de YouTube y las del juego tienen.
     fn clave_likes(c: &Cancion) -> Option<String> {
         match &c.fuente {
             Fuente::YouTube(id) => Some(format!("yt:{id}")),
@@ -1141,14 +1057,12 @@ impl App {
         }
     }
 
-    /// Los de YouTube más los Umazed! dados aquí.
     fn likes_de(&self, c: &Cancion) -> u64 {
         let mios = self.guardado.historial.iter().find(|a| a.cancion.fuente == c.fuente).map_or(0, |a| a.umazed);
         let suyos = Self::clave_likes(c).and_then(|k| self.guardado.likes.get(&k)).map_or(0, |l| l.cuantos);
         suyos + mios as u64
     }
 
-    /// Pregunta a YouTube cuántos «me gusta» tiene la que empieza, como mucho una vez al día por canción.
     fn mirar_likes(&mut self, c: &Cancion) {
         let Some(clave) = Self::clave_likes(c) else { return };
         let hoy = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -1178,13 +1092,11 @@ impl App {
                     a.guardado.likes.insert(clave, l);
                     a.cambiado();
                 }
-                // Es un adorno: si no se puede, se queda con los de aquí y no se insiste en un rato.
                 Err(_) => a.likes_a = a.ahora() + 600.0,
             },
         );
     }
 
-    /// "Las demás" piden canciones que ya han sonado antes; sobre todo, las más queridas.
     fn peticion_ajena(&self) -> Option<Cancion> {
         let ultima = self.actual.as_ref().map(|c| &c.fuente);
         let l: Vec<&Anotada> = self.guardado.historial.iter().filter(|a| Some(&a.cancion.fuente) != ultima && self.se_puede(&a.cancion)).collect();
@@ -1209,7 +1121,6 @@ impl App {
         if self.en_externo().is_some() {
             let _ = self.mandos.send(Mando::Anterior);
         } else if let Some(c) = self.pasadas.pop() {
-            // La de ahora vuelve a esperar la primera: «Siguiente» regresa a ella.
             if let Some(a) = self.actual.clone() {
                 self.ya_contadas.push(a.fuente.clone());
                 self.guardado.cola.insert(0, a);
@@ -1303,7 +1214,6 @@ impl App {
     }
 
     fn pedir(&mut self, c: Cancion, ya: bool) {
-        // Pedirla otra vez sí cuenta.
         self.ya_contadas.retain(|f| *f != c.fuente);
         if ya || self.actual.is_none() || self.ajena || self.pausada && self.guardado.cola.is_empty() {
             if let Some(a) = self.actual.clone() {
@@ -1319,8 +1229,6 @@ impl App {
             self.cambiado();
         }
     }
-
-    // ---------------------------------------------------------------- lo que llega de fuera
 
     fn atender(&mut self) {
         let ahora = self.ahora();
@@ -1347,7 +1255,7 @@ impl App {
                     self.yt_volumen = volumen;
                     (self.anuncio, self.saltable, self.boton_de_yt) = (anuncio, saltable, boton);
                     if !boton {
-                        self.recuadro = None; // ya se ha quitado solo
+                        self.recuadro = None;
                     }
                     if anuncio {
                         self.cargando = false;
@@ -1420,7 +1328,6 @@ impl App {
             self.guardar();
         }
         let soltados = self.ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect::<Vec<_>>());
-        // Los de un mod, todos a la vez: pueden ser las piezas de uno solo.
         let (de_mods, otros): (Vec<_>, Vec<_>) = soltados.into_iter().partition(|f| self.panel == Some(Panel::Mods) || panel_mods::parece(f));
         if !de_mods.is_empty() {
             self.anadir_mods(|| de_mods);
@@ -1451,7 +1358,6 @@ impl App {
                 self.duracion = e.duracion;
                 self.pausada = !e.sonando;
             }
-            // Ya no es la nuestra, o se ha quedado parada en el principio: ha terminado.
             Ok(_) if self.sp_visto && !self.pausada => self.acabada(),
             Ok(_) => {}
             Err(e) => {
@@ -1461,8 +1367,6 @@ impl App {
         }
     }
 
-    // ---------------------------------------------------------------- buscar
-
     fn buscar(&mut self) {
         let p = self.pestana;
         self.sp_abierta = None;
@@ -1470,7 +1374,6 @@ impl App {
         if q.is_empty() || !matches!(p, Pestana::YouTube | Pestana::Spotify) {
             return;
         }
-        // El enlace de una playlist entera va a su pestaña, esté donde esté.
         if crate::app::playlists::clave_de(&q).is_some() {
             self.textos.remove(&p);
             return self.anadir_playlist(&q);

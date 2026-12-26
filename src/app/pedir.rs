@@ -1,5 +1,3 @@
-//! La ventana de pedir canción, como la del juego: ficha arriba, carátulas y dos botones.
-
 use super::{App, Panel, Pestana, pantalla::{BLANCO, GRIS}};
 use crate::{
     cancion::{Cancion, Idioma, minutos},
@@ -11,7 +9,6 @@ use egui::{Align2, Color32, Key, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos
 const COLUMNAS: usize = 4;
 const LINEA: Color32 = Color32::from_rgb(62, 128, 6);
 
-/// Lo que se enseña arriba de la canción elegida.
 struct Ficha {
     titulo: String,
     lineas: Vec<String>,
@@ -73,7 +70,6 @@ impl App {
         }
     }
 
-    /// Lo de las playlists, con la música del ordenador que se ve ahora mismo.
     fn botones_de_mi_pc(&mut self, ui: &mut Ui) {
         if self.cuantas() == 0 {
             return;
@@ -98,9 +94,6 @@ impl App {
         }
     }
 
-    // ---------------------------------------------------------------- qué hay en cada pestaña
-
-    /// Las que se ven: posiciones dentro de la lista de la pestaña, ya filtradas.
     fn visibles(&self) -> Vec<usize> {
         let q = self.textos.get(&self.pestana).map(|s| s.trim().to_lowercase()).unwrap_or_default();
         let casa = |xs: &[&str]| q.is_empty() || xs.iter().any(|x| x.to_lowercase().contains(&q));
@@ -175,7 +168,6 @@ impl App {
         format!("juego:{}/{id}", self.guardado.juego)
     }
 
-    /// Pide la elegida: a la cola o, si no suena nada o `ya`, al momento.
     pub(super) fn pedir_elegida(&mut self, ya: bool) {
         let i = self.elegida;
         match self.pestana {
@@ -201,7 +193,6 @@ impl App {
 
     pub(super) fn cancion_del_juego(&mut self, i: usize) -> Option<Cancion> {
         let c = self.datos.canciones.get(i)?;
-        // Así se llaman en el historial y en las listas, aunque el archivo no exista: suenan del juego.
         let ruta = self.base.join("modelos/musica").join(format!("{}.ogg", c.id));
         let del_juego = self.audio_del_juego(&ruta);
         if !ruta.exists() && del_juego.is_none() {
@@ -225,12 +216,9 @@ impl App {
         })
     }
 
-    // ---------------------------------------------------------------- dibujo
-
     fn ficha_elegida(&mut self, ui: &mut Ui, l: &Lienzo) {
         let zona = l.r(192.0, 216.0, 1203.0, 576.0);
         let p = ui.painter().with_clip_rect(zona.intersect(ui.clip_rect()));
-        // Azul noche con luces desenfocadas que suben despacio, como en el juego.
         let mut m = egui::Mesh::default();
         for (q, c) in [(zona.left_top(), 0), (zona.right_top(), 0), (zona.right_bottom(), 1), (zona.left_bottom(), 1)] {
             m.colored_vertex(q, [Color32::from_rgb(20, 44, 82), Color32::from_rgb(12, 26, 56)][c]);
@@ -270,7 +258,6 @@ impl App {
         for (i, s) in f.lineas.iter().take(4).enumerate() {
             texto(ui, l.p(435.0, 310.0 + i as f32 * alto), Align2::LEFT_CENTER, s, l.letra(alto * 0.85), BLANCO, 640.0 * l.esc);
         }
-        // La descripción se encoge hasta que cabe.
         let caja = l.r(238.0, 436.0, 1157.0, 566.0);
         let mut talla = 32.0;
         loop {
@@ -282,7 +269,6 @@ impl App {
             talla -= 1.0;
         }
 
-        // El botón redondo la pone al momento.
         let (c, radio) = (l.p(1138.0, 330.0), 43.0 * l.esc);
         let b = ui.interact(Rect::from_center_size(c, vec2(2.0, 2.0) * radio), ui.scope_id().with("poner-ya"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let verde = if b.hovered() { mezclar(VERDE, BLANCO, 0.2) } else { VERDE };
@@ -297,7 +283,6 @@ impl App {
         self.boton_a_playlist(ui, l);
     }
 
-    /// La banda verde y los botones redondos, para escoger de dónde sale la música.
     fn fuentes(&mut self, ui: &mut Ui, l: &Lienzo) {
         let banda = l.r(226.0, 588.0, 1169.0, 624.0);
         let p = ui.painter();
@@ -323,7 +308,6 @@ impl App {
             (Pestana::Playlists, self.t("Playlists", "Playlists").to_owned()),
             (Pestana::Cola, format!("{} ({})", self.t("Cola", "Queue"), self.guardado.cola.len())),
         ]);
-        // En dos filas de tres: en una no caben con aire.
         let letra = l.letra(31.0);
         let ancho = banda.width() / 3.0;
         for (i, (pestana, n)) in nombres.into_iter().enumerate() {
@@ -361,7 +345,6 @@ impl App {
                 Pestana::Locales => Some(self.t("Carpeta…", "Folder…")),
                 _ => Some(self.t("Buscar", "Search")),
             };
-            // Lo que pida el botón, que en cada idioma mide una cosa.
             let del_boton = en_boton.map(|b| (ui.painter().layout_no_wrap(b.to_owned(), l.letra(34.0), BLANCO).size().x + 52.0 * l.esc).max(202.0 * l.esc) + 24.0 * l.esc);
             let ancho = ui.available_width() - del_boton.unwrap_or(8.0 * l.esc);
             let caja = egui::TextEdit::singleline(&mut s).hint_text(egui::RichText::new(pista).color(Color32::from_rgb(178, 168, 164))).desired_width(ancho).margin(vec2(18.0, 12.0) * l.esc);
@@ -383,7 +366,6 @@ impl App {
         let cambia = s != antes;
         self.textos.insert(p, s);
         if cambia && matches!(p, Pestana::Juego | Pestana::Locales) {
-            // Lo elegido es siempre algo que se ve.
             let v = self.visibles();
             if !v.contains(&self.elegida) {
                 self.elegida = v.first().copied().unwrap_or(0);
@@ -428,13 +410,11 @@ impl App {
             ui.label(s);
             return;
         }
-        // Las del juego se reconocen por la carátula; las demás llevan el nombre debajo.
         let con_nombre = self.pestana != Pestana::Juego;
         let (lado, hueco) = (218.0 * l.esc, 23.0 * l.esc);
         let alto = lado + if con_nombre { 72.0 * l.esc } else { 0.0 };
         let doble = ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
         let (mut pedir, mut quitar) = (false, None);
-        // Cada fila deja sitio encima para las esquinas verdes, que si no se cortarían en la primera.
         let aire = 13.0 * l.esc;
         ui.spacing_mut().item_spacing.y = hueco - aire;
         egui::ScrollArea::vertical().id_salt(("rejilla", self.pestana)).auto_shrink(false).show_rows(ui, alto + aire, v.len().div_ceil(COLUMNAS), |ui, filas| {
@@ -497,7 +477,6 @@ impl App {
         }
     }
 
-    /// Las cuatro esquinas verdes de la carátula elegida.
     fn esquinas(&self, ui: &Ui, l: &Lienzo, r: Rect) {
         let late = ((self.ahora() * 4.0).sin() as f32 + 1.0) * 1.5;
         let r = r.expand(late * l.esc);
@@ -514,7 +493,6 @@ impl App {
         }
     }
 
-    /// Marco blanco con la cabecera verde de las ventanas del juego.
     pub(super) fn marco(&self, ui: &Ui, l: &Lienzo, r: Rect, cabecera: f32, titulo: &str) {
         let p = ui.painter();
         p.add(egui::epaint::Shadow { offset: [0, 2], blur: (26.0 * l.esc) as u8, spread: 0, color: Color32::from_black_alpha(90) }.as_shape(r, l.radio(18.0)));
@@ -523,7 +501,6 @@ impl App {
         let radio = l.radio(18.0).nw;
         p.rect_filled(banda, egui::CornerRadius { nw: radio, ne: radio, sw: 0, se: 0 }, VERDE);
         p.rect_filled(banda.with_min_y(banda.bottom() - 6.0 * l.esc), 0.0, mezclar(VERDE, Color32::BLACK, 0.10));
-        // Rejilla de rombos que se va perdiendo hacia la derecha.
         let q = p.with_clip_rect(banda.shrink(1.0));
         let paso = 24.0 * l.esc;
         for i in 0..15 {
@@ -537,7 +514,6 @@ impl App {
         p.rect_stroke(r, l.radio(18.0), Stroke::new((1.5 * l.esc).max(0.5), Color32::from_rgb(196, 196, 196)), StrokeKind::Outside);
     }
 
-    /// La primera vez que se abre, con la lista del juego a la vista, como en el original.
     pub(super) fn abrir_pedir(&mut self) {
         self.panel = Some(Panel::Pedir);
         if self.cuantas() == 0 || self.elegida >= self.cuantas() {

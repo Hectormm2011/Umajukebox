@@ -1,11 +1,7 @@
-//! Faldas, melenas y colas de los modelos normales. Los bailes solo mueven el cuerpo: la tela cuelga de
-//! muelles, con los datos que trae el juego para cada traje, y la falda se abre cuando la empuja una pierna.
-
 use crate::modelo::{Malla, Nodo};
 use glam::{Mat4, Quat, Vec3};
 use serde::Deserialize;
 
-/// Lo que guarda extraer_modelos.py en cada .glb: una pieza por cada parte (cuerpo, cabeza y cola).
 #[derive(Deserialize)]
 pub struct Pieza {
     choques: Vec<ChoqueLeido>,
@@ -43,7 +39,6 @@ struct Choque {
 
 struct Hueso {
     nodo: usize,
-    /// Hasta dónde llega, visto desde el propio hueso.
     punta: Vec3,
     rigidez: f32,
     freno: f32,
@@ -51,12 +46,9 @@ struct Hueso {
     radio: f32,
     giro: f32,
     choques: Vec<usize>,
-    /// Los de una falda: hacia dónde queda «fuera», visto desde la cadera, la mitad de lo que le separa
-    /// de la tira de al lado y lo que ya tenía que abrirse estando quieta.
     falda: Option<(Vec3, f32, f32)>,
 }
 
-/// Un trozo de pierna: del hueso `de` al `a`, con su grosor medido en la malla.
 struct Pierna {
     de: usize,
     a: usize,
@@ -71,12 +63,10 @@ pub struct Tela {
     choques: Vec<Choque>,
     piernas: Vec<Pierna>,
     cadera: usize,
-    /// Los que cuelgan de la tela y hay que recolocar después, padres primero.
     colgados: Vec<usize>,
     es_hueso: Vec<Option<usize>>,
 }
 
-/// Dónde está cada punta, a qué velocidad va y cuánto está abierta.
 #[derive(Default)]
 pub struct Vaiven(Vec<(Vec3, Vec3, f32)>);
 
@@ -88,7 +78,6 @@ impl Tela {
         for p in piezas {
             let base = choques.len();
             let nombres: Vec<String> = p.choques.iter().map(|c| c.nombre.clone()).collect();
-            // Los de huesos que este modelo no tiene se quedan sin efecto, para no descolocar los números.
             choques.extend(p.choques.into_iter().map(|c| match nodo(&c.hueso) {
                 Some(n) => Choque { nodo: n, a: c.a.into(), b: c.b.into(), radio: c.radio, dentro: c.dentro },
                 None => Choque { nodo: cadera, a: Vec3::ZERO, b: Vec3::ZERO, radio: 0.0, dentro: false },
@@ -96,7 +85,6 @@ impl Tela {
             for cadena in p.cadenas {
                 let ids: Vec<usize> = cadena.iter().map_while(|h| nodo(&h.hueso)).collect();
                 let Some(&raiz) = ids.first() else { continue };
-                // Algunas cuelgan de un hueso intermedio, «Tp_…».
                 let mut de = nodos[raiz].padre;
                 while let Some(x) = de.filter(|&x| nodos[x].nombre.starts_with("Tp_")) {
                     de = nodos[x].padre;
@@ -113,7 +101,6 @@ impl Tela {
                 });
                 for (k, h) in cadena.iter().take(ids.len()).enumerate() {
                     let n = &nodos[ids[k]];
-                    // El último no tiene otro detrás: se le supone tan largo como el anterior.
                     let punta = match ids.get(k + 1) {
                         Some(&s) if nodos[s].padre == Some(ids[k]) => nodos[s].t,
                         _ if k > 0 => n.r.inverse() * n.t,
@@ -139,7 +126,6 @@ impl Tela {
         if huesos.is_empty() {
             return None;
         }
-        // De arriba abajo: cada uno parte de cómo ha quedado el anterior.
         let puesto = |n: usize| orden.iter().position(|&o| o == n);
         huesos.sort_by_key(|h| puesto(h.nodo));
         huesos.dedup_by_key(|h| h.nodo);
@@ -153,7 +139,6 @@ impl Tela {
                 colgados.push(n);
             }
         }
-        // Lo separadas que están las tiras de falda a la altura de sus puntas.
         let puntas: Vec<Vec3> = huesos.iter().map(|h| quieto[h.nodo].transform_point3(h.punta)).collect();
         for i in 0..huesos.len() {
             if huesos[i].falda.is_none() {
@@ -183,7 +168,6 @@ impl Tela {
         Some(t)
     }
 
-    /// Cuánto tiene que girar hacia fuera una tira de falda para que las piernas queden dentro.
     fn apertura(&self, i: usize, en: Vec3, hacia: Vec3, global: &[Mat4], escala: f32) -> f32 {
         let h = &self.huesos[i];
         let Some((fuera, ancho, de_serie)) = h.falda else { return 0.0 };
@@ -216,7 +200,6 @@ impl Tela {
                     ((largo * largo + lejos * lejos - r * r) / (2.0 * largo * lejos)).clamp(-1.0, 1.0).acos()
                 };
                 let angulo = y.atan2(x);
-                // Al entrar y salir de su alcance, poco a poco: si no, la tira iría a saltos.
                 let entra = |v: f32| v.clamp(0.0, 1.0);
                 let cuenta = entra((largo + r - lejos) / (0.4 * largo)) * entra(r / (0.5 * entero)) * entra(lejos / (0.6 * r)) * entra((2.7 - angulo) / 0.6);
                 mas = mas.max((angulo + margen).min(MAS_ABIERTA) * cuenta);
@@ -225,14 +208,12 @@ impl Tela {
         (mas - de_serie).clamp(0.0, MAS_ABIERTA)
     }
 
-    /// Mueve la tela `dt` segundos y recoloca en `global` todo lo que cuelga de ella.
     pub fn mover(&self, v: &mut Vaiven, nodos: &[Nodo], local: &[(Vec3, Quat, Vec3)], global: &mut [Mat4], dt: f32) {
         let escala = global[self.cadera].x_axis.truncate().length();
         let de_nuevas = v.0.len() != self.huesos.len();
         if de_nuevas {
             v.0 = vec![(Vec3::ZERO, Vec3::ZERO, 0.0); self.huesos.len()];
         }
-        // Al empezar se deja asentar, para que no se la vea caer.
         let (pasos, dt) = if de_nuevas { (40, 1.0 / 60.0) } else { let n = (dt * 60.0).ceil().clamp(1.0, 5.0); (n as usize, (dt / n).min(1.0 / 60.0)) };
         for paso in 0..pasos {
             for &n in &self.colgados {
@@ -274,7 +255,6 @@ impl Tela {
                     }
                 }
                 let mut nueva = (punta - en).normalize_or(hacia / largo) * largo;
-                // Ni más torcida de lo que deja el juego ni, si es falda, por dentro de la pierna.
                 let base = abierta / largo;
                 let torcida = base.angle_between(nueva);
                 if torcida > h.giro {
@@ -307,7 +287,6 @@ impl Tela {
     }
 }
 
-/// El grosor de un trozo de pierna, medido en los vértices que mueve ese hueso.
 fn grosor(de: usize, a: usize, mallas: &[Malla], quieto: &[Mat4], pieles: &[(Vec<usize>, Vec<Mat4>)]) -> [f32; TROZOS] {
     let (p, q) = (quieto[de].w_axis.truncate(), quieto[a].w_axis.truncate());
     let mut medidas = vec![vec![]; TROZOS];
@@ -339,7 +318,6 @@ mod pruebas {
     use crate::modelo::{Capa, Modelo};
     use std::path::Path;
 
-    /// Cuánto de la tira más hundida queda dentro de la pierna, en metros del modelo.
     fn hundida(t: &Tela, g: &[Mat4], escala: f32) -> (f32, usize) {
         let mut peor = (0.0f32, 0);
         for h in t.huesos.iter().filter(|h| h.falda.is_some_and(|f| f.2 == 0.0)) {
@@ -351,7 +329,6 @@ mod pruebas {
                     let u = k as f32 / 24.0;
                     let r = p.grosor[((u * TROZOS as f32) as usize).min(TROZOS - 1)] * escala;
                     let q = c.lerp(d, u);
-                    // La raíz va pegada al cuerpo: cuenta de la mitad para abajo.
                     let x = a.lerp(b, 0.5 + 0.5 * ((q - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0));
                     if x.distance(q) < r && (x - q).dot(fuera) < r {
                         let cuanto = (r - x.distance(q)) / escala;
@@ -395,7 +372,6 @@ mod pruebas {
                             let capa = || [Capa { nombre: clip, tiempo: k as f32 / 72.0, peso: 1.0 }];
                             let g = m.postura_con_tela(&capa(), &mut v, 1.0 / 72.0);
                             let escala = g[t.cadera].x_axis.truncate().length();
-                            // El control: lo mismo sin mover la tela.
                             rigida += (hundida(t, &m.postura(&capa()), escala).0 > 0.015) as usize;
                             assert!(g.iter().all(|x| x.is_finite()), "{nombre} {clip}: se ha ido al infinito");
                             let (h, cual) = hundida(t, &g, escala);
@@ -404,7 +380,6 @@ mod pruebas {
                             if h > peor {
                                 (peor, donde) = (h, format!("{} en {clip} a los {:.1} s", m.nodos[cual].nombre, k as f32 / 72.0));
                             }
-                            // Temblar es ir y venir de un fotograma al siguiente.
                             let ahora: Vec<Vec3> = v.0.iter().map(|x| x.0).collect();
                             if let [.., a, b] = &antes[..] {
                                 for i in 0..ahora.len() {

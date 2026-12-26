@@ -1,5 +1,3 @@
-//! Dibuja la caja de música y el chibi con OpenGL, dentro de la ventana de egui.
-
 use crate::modelo::{Imagen, Modelo};
 use anyhow::{Result, anyhow};
 use eframe::egui_glow;
@@ -21,34 +19,32 @@ in vec2 v_uv; in vec3 v_nor; out vec4 color;
 uniform int modo; uniform sampler2D tex; uniform sampler2D tex2; uniform float tiempo; uniform float fuerza;
 uniform vec4 tinte; uniform vec2 medida;
 void main(){
-  if(modo==0){ // textura tal cual
+  if(modo==0){
     vec4 c=texture(tex,v_uv)*tinte; if(c.a<0.02) discard; color=vec4(c.rgb*c.a,c.a);
-  } else if(modo==1){ // cuerpo de la caja, con sus partes luminosas
+  } else if(modo==1){
     vec3 c=texture(tex,v_uv).rgb; vec3 e=texture(tex2,v_uv).rgb;
     color=vec4(c*tinte.rgb+e*fuerza,1.0);
-  } else if(modo==2){ // tubos de luz
+  } else if(modo==2){
     vec3 base=texture(tex,v_uv).rgb; vec3 luz=texture(tex2,vec2(0.5,v_uv.y*1.0-tiempo*0.12)).rgb;
     float borde=0.62+0.38*abs(normalize(v_nor).z);
     color=vec4(mix(vec3(0.10,0.09,0.10),luz*borde+base*0.35,fuerza),1.0);
-  } else if(modo==3){ // panel de leds
+  } else if(modo==3){
     vec2 leds=vec2(192.0,48.0); vec2 q=v_uv*leds; vec2 celda=floor(q);
     float punto=1.0-smoothstep(0.30,0.46,length(fract(q)-0.5));
     vec2 t=vec2(celda.x+0.5+floor(tiempo*22.0),celda.y+0.5)/medida;
     float on=texture(tex,t).r*fuerza;
     vec3 fondo=vec3(0.23,0.09,0.075);
     color=vec4(mix(fondo,mix(vec3(0.36,0.12,0.10),vec3(1.0,0.42,0.34),on),punto)+vec3(0.20,0.03,0.02)*on,1.0);
-  } else if(modo==4){ // contorno
+  } else if(modo==4){
     vec4 c=texture(tex,v_uv); if(c.a<0.3) discard; color=vec4(c.rgb*c.rgb*0.45,1.0);
-  } else if(modo==5){ // luz que se suma
-    // 4 dibujos, uno debajo de otro
+  } else if(modo==5){
     vec4 c=texture(tex,v_uv+vec2(0.0,0.25*floor(tiempo*3.0))); color=vec4(c.rgb*c.a*fuerza,0.0);
-  } else { // resplandor alrededor de los tubos
+  } else {
     vec3 luz=texture(tex2,vec2(0.5,v_uv.y-tiempo*0.12)).rgb;
     color=vec4(luz*fuerza*abs(normalize(v_nor).z),0.0);
   }
 }"#;
 
-/// Lo que se ve detrás de las ventanas: la propia caja, desenfocada y con algo de luz.
 const VERTICES_FONDO: &str = r#"#version 330
 out vec2 v_uv;
 void main(){ v_uv=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(v_uv*2.0-1.0,0.0,1.0); }"#;
@@ -70,7 +66,6 @@ struct MallaGl {
     n: i32,
 }
 
-/// Un modelo subido a la tarjeta gráfica.
 pub struct ModeloGl {
     pub modelo: Arc<Modelo>,
     mallas: Vec<MallaGl>,
@@ -107,7 +102,6 @@ pub fn textura(gl: &glow::Context, ancho: u32, alto: u32, rgba: &[u8], suave: bo
 }
 
 fn bytes(v: &[f32]) -> &[u8] {
-    // Un f32 no tiene bits de relleno: verlo como bytes es siempre válido.
     unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), std::mem::size_of_val(v)) }
 }
 
@@ -122,8 +116,6 @@ impl ModeloGl {
         Ok(m)
     }
 
-    /// Sube una textura, o todas las mallas; dice si ya está completo. Repartirlo en varios
-    /// fotogramas evita que la imagen se congele al cambiar de personaje.
     fn subir_algo(&mut self, gl: &glow::Context) -> Result<bool> {
         if let Some(Imagen { ancho, alto, rgba, fuera, .. }) = self.modelo.imagenes.get(self.texturas.len()) {
             let puntos = std::mem::take(&mut *rgba.lock().unwrap());
@@ -185,18 +177,14 @@ impl ModeloGl {
     }
 }
 
-/// Lo que cambia en cada fotograma.
 #[derive(Clone, Default)]
 pub struct Ambiente {
     pub tiempo: f32,
-    /// 0 = apagada, 1 = encendida.
     pub encendido: f32,
     pub color_luz: usize,
     pub portada: Option<egui::TextureId>,
 }
 
-/// Dónde está cada parámetro del sombreador. Preguntarlo en cada dibujo obliga a la CPU a
-/// esperar a la tarjeta gráfica.
 struct Lugares {
     mvp: Lugar,
     inflar: Lugar,
@@ -238,14 +226,11 @@ fn leer_png(gl: &glow::Context, ruta: &Path) -> Result<glow::Texture> {
     textura(gl, i.width(), i.height(), &i, true)
 }
 
-/// En pantallas de 120 Hz o más, un fotograma cada dos refrescos (o más): los bailes van a 30 por
-/// segundo y no se nota, pero el ordenador trabaja la mitad. Devuelve cada cuántos refrescos.
 pub fn ajustar_ritmo() -> i32 {
     use windows::Win32::Graphics::{Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW}, OpenGL::wglGetProcAddress};
     let mut m = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
     let hz = unsafe { EnumDisplaySettingsW(None, ENUM_CURRENT_SETTINGS, &mut m) }.as_bool().then_some(m.dmDisplayFrequency as i32).unwrap_or(60);
     let cada = ((hz + 2) / 60).clamp(1, 4);
-    // Es una extensión de OpenGL: puede no estar, y entonces se queda en uno por refresco.
     if let Some(f) = unsafe { wglGetProcAddress(windows::core::s!("wglSwapIntervalEXT")) } {
         let f: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(f) };
         f(cada);
@@ -323,14 +308,12 @@ impl Motor {
         self.letrero = textura(gl, ancho, alto, rgba, false).ok().map(|t| (t, [ancho as f32, alto as f32]));
     }
 
-    /// Prepara otro chibi; el de ahora sigue en su sitio hasta que esté entero.
     pub fn poner_chibi(&mut self, gl: &glow::Context, modelo: Arc<Modelo>) {
         if let Some(a_medias) = self.subiendo.replace(ModeloGl::vacio(modelo)) {
             a_medias.borrar(gl);
         }
     }
 
-    /// Un paso de lo que esté pendiente; hay que llamarla en cada fotograma.
     pub fn avanzar(&mut self, gl: &glow::Context) -> Result<()> {
         let Some(mut m) = self.subiendo.take() else { return Ok(()) };
         match m.subir_algo(gl) {
@@ -348,7 +331,6 @@ impl Motor {
         Ok(())
     }
 
-    /// Copia lo ya dibujado en la ventana y lo devuelve desenfocado, ocupándola entera.
     pub fn desenfocar(&mut self, gl: &glow::Context, ancho: i32, alto: i32, radio: f32) {
         let d = &mut self.desenfoque;
         if ancho <= 0 || alto <= 0 {
@@ -388,7 +370,7 @@ impl Motor {
             gl.use_program(Some(self.prog));
             gl.clear_depth_f32(1.0);
             gl.depth_mask(true);
-            gl.clear(glow::DEPTH_BUFFER_BIT); // egui ya limita el recorte a nuestra zona
+            gl.clear(glow::DEPTH_BUFFER_BIT);
             gl.enable(glow::DEPTH_TEST);
             gl.depth_func(glow::LEQUAL);
             gl.enable(glow::BLEND);
@@ -428,7 +410,6 @@ impl Motor {
         }
     }
 
-    /// Las dos cajas tienen las mismas piezas; `mvp` dice dónde va.
     fn dibujar_caja(&self, gl: &glow::Context, c: &ModeloGl, emision: glow::Texture, mvp: Mat4, a: &Ambiente, portada: Option<glow::Texture>, brillo: f32) {
         let luz = self.luces[a.color_luz.min(self.luces.len() - 1)];
         let pulso = 0.75 + 0.25 * (a.tiempo * 3.0).sin();
@@ -463,10 +444,8 @@ impl Motor {
         unsafe { gl.depth_mask(true) };
     }
 
-    /// El fondo. `alto_foto` es cuánto de la foto original (2000 px de alto) entra en la zona.
     pub fn fondo(&self, gl: &glow::Context, aspecto: f32, alto_foto: f32, a: &Ambiente) {
         self.preparar(gl, a.tiempo);
-        // Medido sobre la foto: 2024 px por unidad en el plano de la carátula.
         let (centro, distancia) = (Vec3::new(-8.0006, 0.728, 16.861), 2.1);
         let campo = 2.0 * (alto_foto / 2.0 / 2024.0 / distancia).atan();
         let vista = view::look_at_mat4(centro - Vec3::Z * distancia, centro, Vec3::Y);
@@ -475,8 +454,6 @@ impl Motor {
         self.terminar(gl);
     }
 
-    /// La caja pequeña y el chibi, dentro de la tarjeta blanca.
-    /// `lente` recoloca la imagen cuando se pinta en un hueco más grande, para que nada quede cortado.
     pub fn baile(&self, painter: &egui_glow::Painter, aspecto: f32, a: &Ambiente, giro: f32, lente: Mat4) {
         let gl = painter.gl();
         self.preparar(gl, a.tiempo);
@@ -503,8 +480,6 @@ impl Motor {
             for mezcla in [false, true] {
                 unsafe { gl.depth_mask(!mezcla) };
                 for (i, m) in c.mallas.iter().enumerate().filter(|(i, _)| c.modelo.mallas[*i].mezcla == mezcla) {
-                    // Los ojos y la boca (lo que va sin piel) solo por delante: la boca lleva pegada otra
-                    // cara del revés, de color piel, que la taparía. Los modelos de fuera pueden llevar un ojo en espejo.
                     let suelta = !c.modelo.mallas[i].con_piel() && c.modelo.nodos[c.modelo.mallas[i].nodo].nombre.starts_with("M_");
                     if suelta {
                         unsafe {

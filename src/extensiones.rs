@@ -1,26 +1,18 @@
-//! Las extensiones de Chrome que se le ponen al navegador interno. No se pueden instalar desde la tienda, que
-//! solo funciona en Chrome y Edge: se copian de esos navegadores, que las guardan ya descomprimidas en este
-//! mismo PC, o de un archivo .zip o .crx.
-
 use crate::{cancion::Idioma, comprimidos::{self, Formato, cabeza}};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
-/// Lo que puede ocupar una.
 const TOPE: u64 = 300 << 20;
 const NO: &str = "Ahí no hay ninguna extensión de Chrome";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Extension {
     pub ruta: PathBuf,
-    /// El de la tienda o, si viene de un archivo, uno sacado de su nombre. Es el de su carpeta.
     pub id: String,
     pub nombre: String,
     pub version: String,
-    /// Su página de opciones, si tiene.
     pub opciones: Option<String>,
-    /// De qué navegador es.
     pub de: &'static str,
 }
 
@@ -29,7 +21,6 @@ fn json(a: &Path) -> Option<Value> {
     serde_json::from_str(t.trim_start_matches('\u{feff}')).ok()
 }
 
-/// Los textos «__MSG_algo__» están aparte, uno por idioma.
 fn traducido(d: &Path, m: &Value, s: &str, idioma: Idioma) -> Option<String> {
     let Some(clave) = s.strip_prefix("__MSG_").and_then(|s| s.strip_suffix("__")) else { return Some(s.into()) };
     let suyos: &[&str] = match idioma {
@@ -43,7 +34,6 @@ fn traducido(d: &Path, m: &Value, s: &str, idioma: Idioma) -> Option<String> {
     })
 }
 
-/// La que hay en esa carpeta. Los temas y las aplicaciones de Chrome no sirven aquí.
 fn leer(d: &Path, id: String, de: &'static str, idioma: Idioma) -> Option<Extension> {
     let m = json(&d.join("manifest.json"))?;
     if !m["manifest_version"].is_u64() || m.get("theme").is_some() || m.get("app").is_some() {
@@ -70,12 +60,10 @@ fn en_orden(mut l: Vec<Extension>) -> Vec<Extension> {
     l
 }
 
-/// Las que ya tiene la caja.
 pub fn puestas(en: &Path, idioma: Idioma) -> Vec<Extension> {
     en_orden(carpetas(en).filter(|d| !ultimo(d).starts_with('.')).filter_map(|d| leer(&d, ultimo(&d), "", idioma)).collect())
 }
 
-/// Las que la persona tiene en sus navegadores, con la versión más nueva de cada una.
 pub fn de_los_navegadores(idioma: Idioma) -> Vec<Extension> {
     let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else { return vec![] };
     let mut l = vec![];
@@ -89,7 +77,6 @@ fn de_un_navegador(datos: &Path, de: &'static str, idioma: Idioma, l: &mut Vec<E
     let numeros = |v: &str| v.split(['.', '_']).map(|x| x.parse().unwrap_or(0)).collect::<Vec<u32>>();
     for d in carpetas(datos).flat_map(|perfil| carpetas(&perfil.join("Extensions"))) {
         let id = ultimo(&d);
-        // Los de la tienda son 32 letras; lo demás son restos.
         if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_lowercase()) {
             continue;
         }
@@ -102,7 +89,6 @@ fn de_un_navegador(datos: &Path, de: &'static str, idioma: Idioma, l: &mut Vec<E
     }
 }
 
-/// Todo lo de una carpeta: su ruta y la de dentro.
 fn archivos(d: &Path, dentro: &str, l: &mut Vec<(PathBuf, String)>) -> Result<()> {
     for e in std::fs::read_dir(d)? {
         let e = e?;
@@ -110,13 +96,12 @@ fn archivos(d: &Path, dentro: &str, l: &mut Vec<(PathBuf, String)>) -> Result<()
         match e.file_type()? {
             t if t.is_dir() => archivos(&e.path(), &format!("{ruta}/"), l)?,
             t if t.is_file() => l.push((e.path(), ruta)),
-            _ => {} // los enlaces, no
+            _ => {}
         }
     }
     Ok(())
 }
 
-/// Copia una a la carpeta de la caja, en lugar de la que hubiera con ese `id`. Se da cómo se llama.
 pub fn anadir(en: &Path, de: &Path, id: Option<&str>, idioma: Idioma) -> Result<Extension> {
     std::fs::create_dir_all(en)?;
     let aparte = en.join(format!(".nueva{}", std::process::id()));
@@ -132,17 +117,14 @@ fn preparar(en: &Path, aparte: &Path, de: &Path, id: Option<&str>, idioma: Idiom
         archivos(de, "", &mut l)?;
     } else {
         let c = cabeza(de);
-        // Un .crx es un .zip con la firma delante.
         let que = if c.starts_with(b"Cr24") { Some(Formato::Zip) } else { comprimidos::formato(&c) };
         l = comprimidos::sacar(de, que.context(NO)?, &aparte.join("dentro"), &mut { TOPE }, |_| true)?;
     }
-    // Puede venir dentro de otra carpeta.
     let raiz = l.iter().filter_map(|(_, r)| r.strip_suffix("manifest.json").filter(|d| d.is_empty() || d.ends_with('/'))).min_by_key(|d| d.len()).context(NO)?.to_owned();
     let lista = aparte.join("lista");
     let mut total = 0;
     for (a, r) in &l {
         let Some(r) = r.strip_prefix(raiz.as_str()) else { continue };
-        // La firma de la tienda ya no vale en una copia, y con ella dentro no se deja cargar.
         if r.starts_with("_metadata/") || !Path::new(r).components().all(|c| matches!(c, Component::Normal(_))) || r.contains(':') {
             continue;
         }
@@ -155,7 +137,6 @@ fn preparar(en: &Path, aparte: &Path, de: &Path, id: Option<&str>, idioma: Idiom
     let id = id.map_or_else(
         || {
             let n: String = de.file_stem().unwrap_or_default().to_string_lossy().chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).take(40).collect();
-            // Las que empiezan por punto son las nuestras de paso.
             if n.is_empty() { "extension".into() } else { n }
         },
         str::to_owned,
@@ -231,7 +212,6 @@ mod pruebas {
         let en = d.join("extensiones");
         for (a, id) in [("mi ext.zip", "mi_ext"), ("firmada.crx", "firmada")] {
             let e = anadir(&en, &d.join(a), None, Idioma::Espanol).unwrap();
-            // Sin sus textos, al menos se sabe cuál es.
             assert_eq!((e.id.as_str(), e.nombre.as_str()), (id, id));
             assert!(en.join(id).join("a/b.js").exists() && !en.join(id).join("otro.txt").exists());
         }

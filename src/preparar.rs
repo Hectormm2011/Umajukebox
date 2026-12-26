@@ -1,6 +1,3 @@
-//! El asistente de la versión instalada: la primera vez prepara la caja y las listas de personajes, bailes y
-//! canciones con la copia de Umamusume que haya en el ordenador, usando el extractor que va en `extractor/`.
-
 use crate::{cancion::{Guardado, Idioma}, letrero::letras_de_egui};
 use egui::{Align2, Color32, CornerRadius, FontId, Rect, RichText, Stroke, vec2};
 use std::{
@@ -26,7 +23,6 @@ pub fn hay_extractor(base: &Path) -> bool {
     base.join("extractor/extraer_modelos.py").exists()
 }
 
-/// El extractor con su Python: el del instalador o, donde está el código, el de `.venv`.
 pub fn extractor(base: &Path) -> Option<Command> {
     let d = base.join("extractor");
     let (python, d) = if hay_extractor(base) { (d.join("python.exe"), d) } else { (base.join(".venv/Scripts/python.exe"), base.into()) };
@@ -35,19 +31,16 @@ pub fn extractor(base: &Path) -> Option<Command> {
         return None;
     }
     let mut c = Command::new(python);
-    // -u: sin guardar el texto, para ver el avance; -B: sin dejar archivos suyos por ahí.
     c.args(["-u", "-B"]).arg(guion).current_dir(d).creation_flags(SIN_CONSOLA);
     Some(c)
 }
 
-/// Se escribe al terminar. Cambia de número cuando las versiones nuevas preparan los datos de otra manera.
 const LISTO: &str = "2";
 
 fn ajustes(base: &Path) -> PathBuf {
     base.join("datos/umajukebox.json")
 }
 
-/// Si ya se ha usado: entonces el idioma no se pregunta.
 pub fn estrenada(base: &Path) -> bool {
     ajustes(base).exists()
 }
@@ -61,7 +54,6 @@ pub fn esta_listo(base: &Path) -> bool {
 }
 
 fn terminar(base: &Path) {
-    // Lo guardado puede ser de antes de actualizar el juego.
     let _ = std::fs::remove_dir_all(crate::despensa::cache(base));
     if hay_extractor(base) {
         quitar_lo_antiguo(base);
@@ -69,11 +61,9 @@ fn terminar(base: &Path) {
     }
 }
 
-/// Las primeras versiones sacaban todos los personajes y las canciones: 3 GB que ya no hacen falta. Lo hace el
-/// instalador al actualizar, y el asistente por si acaso.
 pub fn quitar_lo_antiguo(base: &Path) {
     if !hay_extractor(base) {
-        return; // no es una copia instalada
+        return;
     }
     let m = base.join("modelos");
     for j in ["global", "jp"] {
@@ -88,10 +78,9 @@ fn se_puede_abrir(base: &Path) -> bool {
     ["global", "jp"].iter().any(|j| base.join("modelos").join(j).join("jukebox/datos.json").exists())
 }
 
-/// Al desinstalar: quita lo que sacó el asistente. El historial (`datos/`) se queda.
 pub fn limpiar(base: &Path) {
     if !hay_extractor(base) {
-        return; // no es una copia instalada
+        return;
     }
     let m = base.join("modelos");
     for d in ["global/jukebox", "jp/jukebox", "musica", "cache"] {
@@ -110,10 +99,8 @@ pub fn limpiar(base: &Path) {
     let _ = std::fs::remove_dir(m);
 }
 
-/// Al cerrarse, Windows acaba también con el extractor y con todo lo que haya abierto.
 pub struct Grupo(HANDLE);
 
-// Solo se guarda para cerrarlo.
 unsafe impl Send for Grupo {}
 
 impl Grupo {
@@ -161,13 +148,11 @@ struct Asistente {
     noticias: Option<mpsc::Receiver<Noticia>>,
     grupo: Option<Grupo>,
     carpeta: Option<PathBuf>,
-    /// (fase, cuántas hay, su nombre)
     fase: (f32, f32, String),
     hecho: f32,
     faltan: u32,
     ultimas: Vec<String>,
     abrir_luego: bool,
-    /// Para pruebas: empieza y sigue sin que nadie pulse nada.
     solo: bool,
 }
 
@@ -266,7 +251,6 @@ impl Asistente {
                     if self.solo {
                         println!("asistente: código {codigo:?}, faltan {} canciones\n{}", self.faltan, self.ultimas.join("\n"));
                     }
-                    // Sin nada que contar, directo a la app.
                     if matches!(self.paso, Paso::Hecho) && self.faltan == 0 {
                         self.abrir(ctx);
                     }
@@ -308,7 +292,6 @@ impl Asistente {
     }
 }
 
-/// El avance se escribe con retornos de carro, sin saltos de línea.
 fn leer_lineas(mut de: impl Read, a: &mpsc::Sender<Noticia>, ctx: &egui::Context) {
     let (mut trozo, mut linea) = ([0u8; 4096], vec![]);
     while let Ok(n @ 1..) = de.read(&mut trozo) {
@@ -351,7 +334,6 @@ impl eframe::App for Asistente {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.atender(&ctx);
-        // Quien actualiza ya pasó por aquí: no hace falta preguntarle.
         if matches!(self.paso, Paso::Inicio) && (self.solo || se_puede_abrir(&self.base)) {
             self.empezar(&ctx);
         }
@@ -372,7 +354,6 @@ impl eframe::App for Asistente {
                     ui.vertical_centered(|ui| {
                         titulo(ui, "Idioma · Language · 言語");
                         ui.add_space(14.0);
-                        // El de Windows, en verde.
                         for (i, s) in [(Idioma::Espanol, "Español"), (Idioma::Ingles, "English"), (Idioma::Japones, "日本語")] {
                             let (fondo, letra) = if i == self.idioma { (VERDE, Color32::WHITE) } else { (Color32::WHITE, MARRON) };
                             let b = egui::Button::new(RichText::new(s).size(20.0).color(letra))

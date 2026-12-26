@@ -1,8 +1,5 @@
-//! La app en japonés, y los errores en los otros idiomas.
-
 use crate::cancion::Idioma;
 
-/// Cada texto se escribe en español e inglés donde se usa; el japonés se busca aquí por el inglés.
 pub fn en_japones(ingles: &'static str) -> &'static str {
     match ingles {
         "That image couldn't be opened" => "この画像は開けませんでした",
@@ -254,7 +251,6 @@ pub fn en_japones(ingles: &'static str) -> &'static str {
     }
 }
 
-/// Los errores nacen en español, lejos de la pantalla: aquí se traducen los que puede ver alguien.
 pub fn error(s: &str, idioma: Idioma) -> String {
     let mut s = s.to_owned();
     for (es, en, ja) in [

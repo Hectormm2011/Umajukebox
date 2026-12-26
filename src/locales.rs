@@ -1,5 +1,3 @@
-//! La música del ordenador: buscar archivos en una carpeta y reproducirlos.
-
 use crate::cancion::{Cancion, Fuente};
 use anyhow::{Context, Result};
 use lofty::{file::{AudioFile, TaggedFileExt}, tag::Accessor};
@@ -37,13 +35,11 @@ pub fn es_audio(p: &Path) -> bool {
     p.extension().is_some_and(|e| EXTENSIONES.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
-/// Recorre la carpeta y va mandando lo que encuentra.
 pub fn recorrer(carpeta: PathBuf, mut mandar: impl FnMut(Vec<Cancion>) -> bool) {
     let mut pendientes = vec![carpeta];
     let mut tanda = vec![];
     while let Some(d) = pendientes.pop() {
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
-            // file_type no sigue enlaces: así no se entra en bucles.
             let Ok(t) = e.file_type() else { continue };
             if t.is_dir() {
                 pendientes.push(e.path());
@@ -58,7 +54,6 @@ pub fn recorrer(carpeta: PathBuf, mut mandar: impl FnMut(Vec<Cancion>) -> bool) 
     mandar(tanda);
 }
 
-/// La carátula de dentro del archivo o, si no tiene, la imagen de su carpeta.
 pub fn portada(ruta: &Path) -> Result<Vec<u8>> {
     if let Ok(f) = lofty::read_from_path(ruta)
         && let Some(p) = f.tags().iter().find_map(|t| t.pictures().first())
@@ -93,7 +88,6 @@ impl Altavoz {
         Ok(())
     }
 
-    /// Una del juego, ya abierta. Si `en_pausa`, se queda esperando.
     pub fn poner_del_juego(&self, m: crate::hca::Musica, en_pausa: bool) {
         self.reproductor.clear();
         self.reproductor.append(m);
@@ -113,7 +107,6 @@ impl Altavoz {
     }
 
     pub fn volumen(&self, v: f32) {
-        // El oído no es lineal: así la mitad del mando suena a la mitad.
         self.reproductor.set_volume(v * v);
     }
 
@@ -131,7 +124,6 @@ mod pruebas {
     use super::*;
     use rodio::Source;
 
-    /// Cada canción de la caja tiene su audio, suena y se puede saltar dentro de ella.
     #[test]
     #[ignore = "necesita modelos/musica"]
     fn canciones_del_juego() {

@@ -1,5 +1,3 @@
-//! El apartado de Amigos: tu ID, los que has añadido y lo que os mandáis.
-
 use super::{App, pantalla::{BLANCO, GRIS}};
 use crate::{
     amigos::{self, Carta, Compartida, Estado, Novedad, bonito},
@@ -9,15 +7,12 @@ use crate::{
 use egui::{Ui, vec2};
 use std::sync::atomic::Ordering;
 
-/// La de que una canción que se pone le llegue a cada amigo. No se dice en ninguna parte de la app.
 const PROBABILIDAD: f64 = 0.3;
 
-/// Lo que se está haciendo en el panel.
 #[derive(Default)]
 pub(super) struct Escribiendo {
     pub(super) nombre: String,
     pub(super) id: String,
-    /// A quién se le va a mandar una playlist.
     pub(super) para: Option<String>,
     quitar: Option<String>,
 }
@@ -33,7 +28,6 @@ impl App {
         }
     }
 
-    /// Empieza a escuchar el buzón, o lo deja, según esté.
     pub(super) fn conectar_amigos(&mut self) {
         self.amigos_turno.fetch_add(1, Ordering::Relaxed);
         let Some((buzon, desde)) = self.amigos.buzon().filter(|_| self.amigos.conectado) else { return };
@@ -83,22 +77,19 @@ impl App {
                 let n = self.nombre_de_amigo(&de);
                 c.de = Some(n.clone());
                 self.avisar(format!("{n} {}: {}", self.t("te pide", "requested"), c.titulo));
-                // Con la caja parada no se pone a sonar sola: espera en la cola.
                 self.guardado.cola.push(c);
                 self.cambiado();
                 if self.ajena && self.actual.is_some() {
-                    self.siguiente(); // lo que sonaba era del historial, por no estar en silencio
+                    self.siguiente();
                 }
             }
         }
     }
 
-    /// Las del juego están en el PC de cada uno, con su propio título.
     fn cancion_compartida(&mut self, c: &Compartida) -> Option<Cancion> {
         match c.del_juego() {
             Some(id) => {
                 let i = self.datos.canciones.iter().position(|x| x.id == id)?;
-                // Si su juego la tiene y el de aquí aún no, no se dice nada.
                 let ruta = self.base.join("modelos/musica").join(format!("{id}.ogg"));
                 (ruta.exists() || self.audio_del_juego(&ruta).is_some()).then(|| self.cancion_del_juego(i))?
             }
@@ -106,9 +97,7 @@ impl App {
         }
     }
 
-    /// Se acaba de poner una canción: a lo mejor les llega.
     pub(super) fn contar_a_los_amigos(&mut self, c: &Cancion) {
-        // Las que han mandado ellos no vuelven a salir, o no se acabaría nunca.
         if !self.amigos.compartir || !self.amigos.conectado || c.de.is_some() {
             return;
         }
@@ -118,7 +107,6 @@ impl App {
 
     pub(super) fn mandar_cancion_a(&mut self, ids: &[String], c: &Cancion) {
         let cartas: Vec<Carta> = ids.iter().filter_map(|id| self.amigos.mandar_cancion(id, c)).collect();
-        // Si no sale, no pasa nada: no se molesta.
         std::thread::spawn(move || amigos::mandar(cartas).map_err(|e| eprintln!("amigos: {e:#}")));
     }
 
@@ -139,7 +127,6 @@ impl App {
         }
         let r = self.amigos.recibidas.remove(i);
         let canciones: Vec<Cancion> = r.canciones.iter().filter_map(|c| match c.del_juego() {
-            // Aunque el juego aún no la haya bajado, que esté en la lista.
             Some(id) => self.cancion_compartida(c).or_else(|| {
                 let x = self.datos.canciones.iter().find(|x| x.id == id)?;
                 Some(Cancion {
@@ -180,7 +167,6 @@ impl App {
         }
     }
 
-    /// Cuántas cosas hay esperando a que se les conteste.
     pub(super) fn pendientes_de_amigos(&self) -> usize {
         self.amigos.recibidas.len() + self.amigos.lista.iter().filter(|a| a.estado == Estado::MeLoPide).count()
     }
