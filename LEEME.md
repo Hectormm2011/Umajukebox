@@ -62,6 +62,12 @@ Todo está en el **Menú**:
 - **Fondo en pantalla completa**: una imagen tuya, que se ve a los lados de la caja (F11).
 - **Idioma**: español, inglés o japonés. El juego no está en español: los nombres y los comentarios salen como en la versión inglesa.
 
+## Extensiones
+
+Menú → **Extensiones** le pone extensiones de Chrome al navegador que hace sonar YouTube Music. El botón de la Chrome Web Store solo funciona
+en Chrome y Edge: instálala allí, vuelve al panel y pulsa **Añadir**. También valen archivos `.zip` y `.crx` y carpetas. No se actualizan
+solas: cuando tu navegador tenga otra versión, saldrá **Actualizar**.
+
 ## Mods
 
 Menú → **Mods**, o arrástralos a la ventana: archivos sueltos, carpetas, `.zip`, `.7z` o `.rar`, también uno dentro de otro.

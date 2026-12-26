@@ -26,6 +26,7 @@ tao = "0.38.0"
 ureq = { version = "3.6.0", default-features = false, features = ["json", "native-tls", "gzip"] }
 windows = { version = "0.62", features = ["Media_Control", "Storage_Streams", "Foundation", "Foundation_Collections", "Win32_Security_Credentials", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Globalization", "Win32_Security", "Win32_System_JobObjects", "Win32_Graphics_Gdi", "Win32_Graphics_OpenGL"] }
 wry = "0.58.2"
+webview2-com = "0.39"
 x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }

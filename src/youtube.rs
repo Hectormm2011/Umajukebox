@@ -217,11 +217,12 @@ pub struct VentanaYt {
 }
 
 impl VentanaYt {
-    pub fn abrir(datos: &std::path::Path, avisos: mpsc::Sender<Aviso>, ctx: egui::Context) -> Result<Self> {
+    pub fn abrir(datos: &std::path::Path, extensiones: &std::path::Path, avisos: mpsc::Sender<Aviso>, ctx: egui::Context) -> Result<Self> {
         const SIN_CONSOLA: u32 = 0x0800_0000;
         let mut proceso = Command::new(std::env::current_exe()?)
             .arg("--reproductor")
             .arg(datos)
+            .arg(extensiones)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .creation_flags(SIN_CONSOLA)

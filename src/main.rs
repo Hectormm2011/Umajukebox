@@ -8,6 +8,7 @@ mod cancion;
 mod comprimidos;
 mod despensa;
 mod dibujo;
+mod extensiones;
 mod hca;
 mod idiomas;
 mod imagenes;
@@ -52,7 +53,7 @@ fn carpeta_base() -> Option<PathBuf> {
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.first().is_some_and(|a| a == "--reproductor") {
-        if let Err(e) = reproductor::ejecutar(args.get(1).map(PathBuf::from).unwrap_or_default()) {
+        if let Err(e) = reproductor::ejecutar(args.get(1).map(PathBuf::from).unwrap_or_default(), args.get(2).map(PathBuf::from).unwrap_or_default()) {
             eprintln!("reproductor: {e:#}");
         }
         return;

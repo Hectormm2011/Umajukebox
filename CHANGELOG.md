@@ -7,6 +7,7 @@ Every version, with its installer, is in [Releases](../../releases). / Todas, co
 - When a YouTube ad can be skipped, YouTube's own Skip button shows up in a corner of the cover: one click, and no window opens. If the
   button can't be found, **Skip ad** still opens YouTube Music's window.
 - YouTube ads are recognised in more ways.
+- Chrome extensions for the YouTube Music browser: Menu → **Extensions**. Pick the ones you have in Chrome, Edge or Brave, or a .zip or .crx.
 - Back always returns to the previous song, on shuffle too, and Next then takes you back to the one you were on.
 - Fixed the eyes of many mods: holes, missing colours, wrong textures, or eyes hidden or out of place.
 
@@ -15,6 +16,8 @@ Every version, with its installer, is in [Releases](../../releases). / Todas, co
 - Cuando un anuncio de YouTube se puede saltar, el propio botón «Saltar» de YouTube sale en una esquina de la carátula: un clic, y no se abre
   ninguna ventana. Si no se encuentra el botón, **Saltar anuncio** sigue abriendo la ventana de YouTube Music.
 - Los anuncios de YouTube se reconocen de más maneras.
+- Extensiones de Chrome para el navegador de YouTube Music: Menú → **Extensiones**. Elige las que tengas en Chrome, Edge o Brave, o un .zip o
+  .crx.
 - Atrás vuelve siempre a la canción anterior, también en aleatorio, y Siguiente te devuelve a la que estabas oyendo.
 - Arreglados los ojos de muchos mods: con agujeros, sin color, con otra textura, escondidos o fuera de su sitio.
 

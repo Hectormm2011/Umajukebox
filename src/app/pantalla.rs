@@ -1,6 +1,6 @@
 //! Lo que se ve. Todas las medidas son píxeles de la foto original (1390 × 2000).
 
-use super::{App, Escena, Fase, Fuente, Panel, Particula, Pestana, color, leer_datos, medios::Mando, spotify, youtube::VentanaYt};
+use super::{App, Escena, Fase, Fuente, Panel, Particula, Pestana, color, leer_datos, medios::Mando, spotify};
 use crate::{
     abrir_web,
     cancion::{Cancion, Idioma, minutos},
@@ -621,6 +621,7 @@ impl App {
             Panel::Bailes => self.t("Elige el baile", "Choose the dance"),
             Panel::Trajes => self.t("Elige el traje", "Choose the outfit"),
             Panel::Mods => "Mods",
+            Panel::Extensiones => self.t("Extensiones", "Extensions"),
             Panel::Amigos => self.t("Amigos", "Friends"),
         };
         self.marco(ui, l, r, 94.0, titulo);
@@ -643,6 +644,7 @@ impl App {
                 Panel::Bailes => self.panel_bailes(ui, l),
                 Panel::Trajes => self.panel_trajes(ui, l),
                 Panel::Mods => self.panel_mods(ui, l),
+                Panel::Extensiones => self.panel_extensiones(ui, l),
                 Panel::Amigos => self.panel_amigos(ui, l),
                 _ => self.panel_personajes(ui, l),
             }
@@ -1088,9 +1090,14 @@ impl App {
                 "It plays in its own window, usually hidden. Open it to sign in or watch the video.",
             ));
             let s = if self.yt_visible { self.t("Ocultar la ventana", "Hide the window") } else { self.t("Mostrar la ventana", "Show the window") };
-            if ui.button(s).clicked() {
-                self.ventana_yt(!self.yt_visible);
-            }
+            ui.horizontal(|ui| {
+                if ui.button(s).clicked() {
+                    self.ventana_yt(!self.yt_visible);
+                }
+                if ui.button(self.t("Extensiones", "Extensions")).on_hover_text(self.t("Ponle extensiones de Chrome", "Add Chrome extensions to it")).clicked() {
+                    self.ver_extensiones();
+                }
+            });
             ui.separator();
             ui.heading("Spotify");
             if self.sp_conectado {
@@ -1133,16 +1140,11 @@ impl App {
     }
 
     fn ventana_yt(&mut self, si: bool) {
-        if self.yt.is_none() {
-            let d = self.en.join("navegador");
-            let r = std::fs::create_dir_all(&d).map_err(Into::into).and_then(|_| VentanaYt::abrir(&d, self.yt_avisos.0.clone(), self.ctx.clone()));
-            match r {
-                Ok(y) => self.yt = Some(y),
-                Err(e) => return self.avisar(format!("{e:#}")),
+        match self.abrir_yt() {
+            Ok(y) => {
+                let _ = y.mandar(&Orden::Mostrar(si));
             }
-        }
-        if let Some(y) = &mut self.yt {
-            let _ = y.mandar(&Orden::Mostrar(si));
+            Err(e) => self.avisar(format!("{e:#}")),
         }
     }
 
@@ -1199,6 +1201,10 @@ impl App {
                         "trajes" => Some(Panel::Trajes),
                         "mods" => Some(Panel::Mods),
                         "amigos" => Some(Panel::Amigos),
+                        "extensiones" => {
+                            self.ver_extensiones();
+                            self.panel
+                        }
                         _ => None,
                     }
                 }
@@ -1276,6 +1282,7 @@ impl App {
                     self.crear_id();
                 }
                 "amigo" => self.pedir_amistad(&dato),
+                "extension" => self.guion_extension(dato),
                 "aceptar" => {
                     if let Some(id) = self.amigos.lista.first().map(|a| a.id.clone()) {
                         self.aceptar_amistad(&id);

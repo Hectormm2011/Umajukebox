@@ -2,6 +2,7 @@
 
 mod letra;
 mod panel_amigos;
+mod panel_extensiones;
 mod panel_mods;
 mod pantalla;
 mod pedir;
@@ -12,6 +13,7 @@ use crate::{
     cancion::{Anotada, Cancion, Fuente, Guardado, Idioma, Likes},
     imagenes::Imagenes,
     letrero::{Rotulista, letras_de_egui},
+    extensiones::Extension,
     locales::{self, Altavoz},
     medios::{self, Externo, Mando},
     modelo::{Capa, Modelo},
@@ -27,7 +29,7 @@ use egui::Color32;
 use glam::Mat4;
 use serde::Deserialize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
     path::PathBuf,
     sync::{Arc, Mutex, mpsc},
@@ -163,6 +165,7 @@ enum Panel {
     Bailes,
     Trajes,
     Mods,
+    Extensiones,
     Amigos,
 }
 
@@ -239,6 +242,14 @@ pub struct App {
     yt: Option<VentanaYt>,
     yt_avisos: (mpsc::Sender<Aviso>, mpsc::Receiver<Aviso>),
     yt_visible: bool,
+    /// Las opciones de una extensión están abiertas.
+    yt_opciones: bool,
+    /// Han cambiado las extensiones: con la próxima canción se abre otra vez.
+    yt_vieja: bool,
+    extensiones: Vec<Extension>,
+    extensiones_fuera: Vec<Extension>,
+    /// Las que el navegador no ha querido.
+    extensiones_mal: HashSet<String>,
     /// El que dice tener la web (0..100); se enseña en las pruebas.
     yt_volumen: f32,
     spotify: mpsc::Sender<TareaSp>,
@@ -435,6 +446,11 @@ impl App {
             yt: None,
             yt_avisos: mpsc::channel(),
             yt_visible: false,
+            yt_opciones: false,
+            yt_vieja: false,
+            extensiones: vec![],
+            extensiones_fuera: vec![],
+            extensiones_mal: HashSet::new(),
             yt_volumen: -1.0,
             spotify,
             sp_conectado: conectado,
@@ -1014,15 +1030,37 @@ impl App {
         self.audios.get(p.file_stem()?.to_str()?).filter(|r| suya && r.exists()).cloned()
     }
 
-    fn poner_youtube(&mut self, id: String) -> Result<()> {
+    /// El navegador interno, abierto si no lo estaba.
+    fn abrir_yt(&mut self) -> Result<&mut VentanaYt> {
         if self.yt.is_none() {
             // Un perfil propio: no toca el navegador de la persona.
             let d = self.en.join("navegador");
             std::fs::create_dir_all(&d)?;
-            self.yt = Some(VentanaYt::abrir(&d, self.yt_avisos.0.clone(), self.ctx.clone())?);
+            self.yt = Some(VentanaYt::abrir(&d, &self.en.join("extensiones"), self.yt_avisos.0.clone(), self.ctx.clone())?);
+        }
+        Ok(self.yt.as_mut().unwrap())
+    }
+
+    fn cerrar_yt(&mut self) {
+        if let Some(y) = self.yt.take() {
+            // Canal nuevo: lo que aún diga la vieja al cerrarse ya no va con nadie.
+            self.yt_avisos = mpsc::channel();
+            std::thread::spawn(move || drop(y)); // espera a que se cierre
+        }
+        (self.yt_visible, self.yt_opciones, self.yt_vieja) = (false, false, false);
+        (self.recuadro, self.recuadro_puesto) = (None, false);
+    }
+
+    fn suena_yt(&self) -> bool {
+        matches!(self.actual.as_ref().map(|c| &c.fuente), Some(Fuente::YouTube(_)))
+    }
+
+    fn poner_youtube(&mut self, id: String) -> Result<()> {
+        if std::mem::take(&mut self.yt_vieja) {
+            self.cerrar_yt();
         }
         let v = self.guardado.volumen;
-        let y = self.yt.as_mut().unwrap();
+        let y = self.abrir_yt()?;
         y.mandar(&Orden::Volumen(v))?;
         y.mandar(&Orden::Poner(id))
     }
@@ -1051,14 +1089,10 @@ impl App {
     fn cerrar_yt_ociosa(&mut self) {
         let suya = |c: Option<&Cancion>| c.is_some_and(|c| matches!(c.fuente, Fuente::YouTube(_)));
         let ahora = self.ahora();
-        if self.yt_visible || suya(self.actual.as_ref()) || suya(self.guardado.cola.first()) {
+        if self.yt_visible || self.yt_opciones || suya(self.actual.as_ref()) || suya(self.guardado.cola.first()) {
             self.yt_util = ahora;
-        } else if ahora - self.yt_util > 20.0
-            && let Some(y) = self.yt.take()
-        {
-            // Canal nuevo: lo que aún diga la vieja al cerrarse ya no va con nadie.
-            self.yt_avisos = mpsc::channel();
-            std::thread::spawn(move || drop(y)); // espera a que se cierre
+        } else if self.yt.is_some() && ahora - self.yt_util > 20.0 {
+            self.cerrar_yt();
         }
     }
 
@@ -1335,13 +1369,17 @@ impl App {
                     self.avisar(s);
                 }
                 Aviso::Visible(v) => self.yt_visible = v,
+                Aviso::Opciones(v) => self.yt_opciones = v,
+                Aviso::Extension { carpeta, vale } => {
+                    if vale { self.extensiones_mal.remove(&carpeta) } else { self.extensiones_mal.insert(carpeta) };
+                }
                 Aviso::Recuadro(v) => {
                     self.recuadro_puesto = v;
                     self.recuadro_desde = ahora;
                 }
                 Aviso::Cerrado => {
                     self.yt = None;
-                    self.yt_visible = false;
+                    (self.yt_visible, self.yt_opciones, self.yt_vieja) = (false, false, false);
                     self.recuadro = None;
                     self.recuadro_puesto = false;
                     if matches!(self.actual.as_ref().map(|c| &c.fuente), Some(Fuente::YouTube(_))) {

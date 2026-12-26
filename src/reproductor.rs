@@ -6,22 +6,29 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     io::{BufRead, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use tao::{
     dpi::LogicalSize,
     event::{Event, StartCause, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     platform::windows::WindowExtWindows,
-    window::WindowBuilder,
+    window::{Window, WindowBuilder},
 };
 use windows::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::{ClientToScreen, CreateRoundRectRgn, SetWindowRgn},
     UI::WindowsAndMessaging::*,
 };
+use webview2_com::{
+    BrowserExtensionRemoveCompletedHandler, ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler,
+    Microsoft::Web::WebView2::Win32::{ICoreWebView2_13, ICoreWebView2BrowserExtension, ICoreWebView2Profile7},
+    take_pwstr,
+};
+use windows::core::{HSTRING, Interface, PWSTR};
 use wry::{MemoryUsageLevel, WebContext, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -31,6 +38,8 @@ pub enum Orden {
     Ir(f32),
     Volumen(f32),
     Mostrar(bool),
+    /// Abre la página de opciones de la extensión de esa carpeta.
+    Opciones { carpeta: String, pagina: String, titulo: String },
     /// Enseña la ventana hasta que acabe el anuncio, para que la persona pulse «Saltar».
     VerAnuncio,
     /// Pone el botón «Saltar» de YouTube encima de la ventana `caja`, en ese sitio (izquierda, arriba,
@@ -48,6 +57,10 @@ pub enum Aviso {
     Visible(bool),
     /// El botón de YouTube está encima de la caja, o ya no.
     Recuadro(bool),
+    /// Si la extensión de esa carpeta ha podido cargarse. El porqué va a los errores.
+    Extension { carpeta: String, vale: bool },
+    /// Las opciones de una extensión están abiertas, o ya no.
+    Opciones(bool),
     Cerrado,
 }
 
@@ -246,6 +259,66 @@ impl Recuadro {
 enum Interno {
     Orden(Orden),
     Pagina(Pagina),
+    /// Una extensión se ha cargado, con el id que le ha dado el navegador, o no.
+    Extension(String, Result<String, String>),
+}
+
+const ARGUMENTOS: &str = "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI \
+    --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \
+    --disable-gpu --renderer-process-limit=1";
+
+/// Con qué se abre el navegador. Tiene que ser igual en todas las ventanas que comparten perfil.
+fn argumentos(extensiones: bool) -> String {
+    if extensiones { ARGUMENTOS.into() } else { format!("{ARGUMENTOS} --disable-extensions") }
+}
+
+/// Pone las extensiones de `en` y quita del navegador las que ya no están. Da las que se esperan.
+fn cargar_extensiones(web: &wry::WebView, en: &Path, puente: &EventLoopProxy<Interno>) -> Result<Vec<String>> {
+    let perfil: ICoreWebView2Profile7 = unsafe { web.webview().cast::<ICoreWebView2_13>()?.Profile()?.cast()? };
+    let carpetas: Vec<String> = carpetas_de(en);
+    // El navegador las recuerda por su id: se apunta cuál es de cada carpeta.
+    let sobran: Vec<String> = apuntadas(en).into_iter().filter(|x| !carpetas.contains(&x.0)).map(|x| x.1).collect();
+    if !sobran.is_empty() {
+        let quitar = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |_, l| {
+            let Some(l) = l else { return Ok(()) };
+            let mut n = 0;
+            unsafe { l.Count(&mut n)? };
+            for i in 0..n {
+                let e = unsafe { l.GetValueAtIndex(i)? };
+                if sobran.contains(&id_de(&e)?) {
+                    unsafe { e.Remove(&BrowserExtensionRemoveCompletedHandler::create(Box::new(|_| Ok(()))))? };
+                }
+            }
+            Ok(())
+        }));
+        unsafe { perfil.GetBrowserExtensions(&quitar)? };
+    }
+    for c in &carpetas {
+        let (puente, nombre) = (puente.clone(), c.clone());
+        let lista = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |r, e| {
+            let r = r.and_then(|_| e.ok_or_else(windows::core::Error::empty)).and_then(|e| id_de(&e));
+            let _ = puente.send_event(Interno::Extension(nombre, r.map_err(|e| e.message())));
+            Ok(())
+        }));
+        unsafe { perfil.AddBrowserExtension(&HSTRING::from(en.join(c).as_path()), &lista)? };
+    }
+    Ok(carpetas)
+}
+
+fn id_de(e: &ICoreWebView2BrowserExtension) -> windows::core::Result<String> {
+    let mut s = PWSTR::null();
+    unsafe { e.Id(&mut s)? };
+    Ok(take_pwstr(s))
+}
+
+fn carpetas_de(en: &Path) -> Vec<String> {
+    let l = std::fs::read_dir(en).into_iter().flatten().flatten().filter(|e| e.path().join("manifest.json").exists());
+    l.filter_map(|e| e.file_name().into_string().ok()).filter(|n| !n.starts_with('.')).collect()
+}
+
+/// Carpeta → el id que tiene en el navegador.
+fn apuntadas(en: &Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(en.join("puestas.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
 fn avisar(a: &Aviso) {
@@ -254,7 +327,7 @@ fn avisar(a: &Aviso) {
     let _ = s.write_all(b"\n").and_then(|_| s.flush());
 }
 
-pub fn ejecutar(datos: PathBuf) -> Result<()> {
+pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
     let bucle = EventLoopBuilder::<Interno>::with_user_event().build();
     let ventana = WindowBuilder::new()
         .with_title("Umajukebox · YouTube Music")
@@ -274,19 +347,50 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
     });
 
     let puente = bucle.create_proxy();
-    let mut contexto = WebContext::new(Some(datos));
-    let web = WebViewBuilder::new_with_web_context(&mut contexto)
+    // Sin ninguna, el navegador va sin ellas, que gasta menos. Al quitar la última aún hacen falta, para eso.
+    let mut apuntadas = apuntadas(&extensiones);
+    let con_extensiones = !apuntadas.is_empty() || !carpetas_de(&extensiones).is_empty();
+    let mut contexto = WebContext::new(Some(datos.clone()));
+    let abrir = |contexto: &mut WebContext| {
+        let puente = puente.clone();
+        WebViewBuilder::new_with_web_context(contexto)
         .with_initialization_script(VIGILANTE)
         .with_autoplay(true)
-        .with_additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI \
-             --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \
-             --disable-gpu --disable-extensions --renderer-process-limit=1")
+        .with_browser_extensions_enabled(con_extensiones)
+        .with_additional_browser_args(argumentos(con_extensiones))
         .with_ipc_handler(move |m| {
             if let Ok(p) = serde_json::from_str(m.body()) {
                 let _ = puente.send_event(Interno::Pagina(p));
             }
         })
-        .build(&ventana)?;
+        .build(&ventana)
+    };
+    // Si el anterior aún se está cerrando y se abrió de otra manera, hay que esperarlo.
+    let mut intentos = 0;
+    let web = loop {
+        match abrir(&mut contexto) {
+            Err(_) if intentos < 25 => {
+                intentos += 1;
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            r => break r?,
+        }
+    };
+    let puente = bucle.create_proxy();
+    let mut faltan = vec![];
+    if con_extensiones {
+        faltan = cargar_extensiones(&web, &extensiones, &puente).unwrap_or_else(|e| {
+            eprintln!("extensiones: {e:#}");
+            vec![]
+        });
+        apuntadas.retain(|c, _| faltan.contains(c));
+        let _ = std::fs::write(extensiones.join("puestas.json"), serde_json::to_string(&apuntadas)?);
+    }
+    // La primera canción espera un poco a que estén: si no, su página se quedaría sin ellas.
+    let hasta = Instant::now() + Duration::from_secs(5);
+    let mut por_abrir: Option<String> = None;
+    let mut opciones: Option<(wry::WebView, Window, WebContext)> = None;
+    let mut quiere_opciones: Option<(String, String, String)> = None;
     // Casi siempre está oculta y solo se oye: que gaste lo menos posible.
     let _ = web.set_memory_usage_level(MemoryUsageLevel::Low);
 
@@ -302,7 +406,7 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
     let mut sin_anuncio: Option<Instant> = None;
     let yo = HWND(ventana.hwnd() as _);
     let mut recuadro: Option<Recuadro> = None;
-    bucle.run(move |evento, _, control| {
+    bucle.run(move |evento, objetivo, control| {
         *control = ControlFlow::Wait;
         let ejecutar = |js: &str| drop(web.evaluate_script(js));
         let quitar_recuadro = |r: &mut Option<Recuadro>| {
@@ -313,6 +417,10 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
             }
         };
         match evento {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, window_id, .. } if window_id != ventana.id() => {
+                drop(opciones.take());
+                avisar(&Aviso::Opciones(false));
+            }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 por_anuncio = false;
                 ventana.set_visible(false);
@@ -329,7 +437,7 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
                 Orden::Poner(id) => {
                     // El id viene de internet: solo se admite lo que puede ser un id.
                     if id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-                        let _ = web.load_url(&format!("https://music.youtube.com/watch?v={id}"));
+                        por_abrir = Some(format!("https://music.youtube.com/watch?v={id}"));
                         pedida = Some((id, Instant::now()));
                         avisado = false;
                         volumen_puesto = false;
@@ -385,8 +493,24 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
                     }
                     avisar(&Aviso::Visible(si));
                 }
+                Orden::Opciones { carpeta, pagina, titulo } => quiere_opciones = Some((carpeta, pagina, titulo)),
                 Orden::Salir => *control = ControlFlow::Exit,
             },
+            Event::UserEvent(Interno::Extension(carpeta, r)) => {
+                faltan.retain(|c| *c != carpeta);
+                let vale = match r {
+                    Ok(id) => {
+                        apuntadas.insert(carpeta.clone(), id);
+                        let _ = std::fs::write(extensiones.join("puestas.json"), serde_json::to_string(&apuntadas).unwrap_or_default());
+                        true
+                    }
+                    Err(e) => {
+                        eprintln!("extensión {carpeta}: {e}");
+                        false
+                    }
+                };
+                avisar(&Aviso::Extension { carpeta, vale });
+            }
             Event::UserEvent(Interno::Pagina(p)) => {
                 sin_anuncio = if p.anuncio { None } else { sin_anuncio.or(Some(Instant::now())) };
                 if por_anuncio && sin_anuncio.is_some_and(|t| t.elapsed() > Duration::from_millis(1200)) {
@@ -451,6 +575,40 @@ pub fn ejecutar(datos: PathBuf) -> Result<()> {
                 }
             }
             _ => {}
+        }
+        if faltan.is_empty() || Instant::now() >= hasta {
+            if let Some(u) = por_abrir.take() {
+                let _ = web.load_url(&u);
+                // Lo que tarda en arrancar se cuenta desde ahora.
+                if let Some(p) = &mut pedida {
+                    p.1 = Instant::now();
+                }
+            }
+            if let Some((carpeta, pagina, titulo)) = quiere_opciones.take()
+                && let Some(id) = apuntadas.get(&carpeta)
+            {
+                let mut suyo = WebContext::new(Some(datos.clone()));
+                let v = WindowBuilder::new().with_title(titulo).with_inner_size(LogicalSize::new(900.0, 700.0)).build(objetivo);
+                let r = v.map_err(anyhow::Error::from).and_then(|v| {
+                    let w = WebViewBuilder::new_with_web_context(&mut suyo)
+                        .with_browser_extensions_enabled(true)
+                        .with_additional_browser_args(argumentos(true))
+                        .with_url(format!("chrome-extension://{id}/{pagina}"))
+                        .build(&v)?;
+                    Ok((w, v, suyo))
+                });
+                match r {
+                    Ok(x) => {
+                        x.1.set_focus();
+                        drop(opciones.take());
+                        opciones = Some(x);
+                        avisar(&Aviso::Opciones(true));
+                    }
+                    Err(e) => eprintln!("opciones de {carpeta}: {e:#}"),
+                }
+            }
+        } else if (por_abrir.is_some() || quiere_opciones.is_some()) && *control == ControlFlow::Wait {
+            *control = ControlFlow::WaitUntil(hasta);
         }
         // Con el recuadro puesto hay que seguir a la caja; sin él, dormir hasta que pase algo.
         if recuadro.is_some() && *control == ControlFlow::Wait {
