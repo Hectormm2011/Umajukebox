@@ -10,7 +10,7 @@ Every version, with its installer, is in [Releases](../../releases). / Todas, co
 - Chrome extensions for the YouTube Music browser: Menu → **Extensions**. Pick the ones you have in Chrome, Edge or Brave, or a .zip or .crx.
 - Back always returns to the previous song, on shuffle too, and Next then takes you back to the one you were on.
 - Fixed the eyes of many mods: holes, missing colours, wrong textures, or eyes hidden or out of place.
-- The YouTube Music browser uses less memory: it no longer loads the video in high quality while nobody can see it. The sound is the same.
+- The YouTube Music browser uses a bit less memory and processor: it no longer loads the video in high quality while nobody can see it. The sound is the same.
 - Normal-size characters now change their expression with each dance, like the chibis.
 
 <!-- -->
@@ -22,7 +22,7 @@ Every version, with its installer, is in [Releases](../../releases). / Todas, co
   .crx.
 - Atrás vuelve siempre a la canción anterior, también en aleatorio, y Siguiente te devuelve a la que estabas oyendo.
 - Arreglados los ojos de muchos mods: con agujeros, sin color, con otra textura, escondidos o fuera de su sitio.
-- El navegador de YouTube Music gasta menos memoria: ya no carga el vídeo en alta calidad cuando no se ve. El sonido es el mismo.
+- El navegador de YouTube Music gasta algo menos de memoria y procesador: ya no carga el vídeo en alta calidad cuando no se ve. El sonido es el mismo.
 - Los personajes de tamaño normal también cambian de expresión con cada baile, como las chibis.
 
 ## 1.2.3
