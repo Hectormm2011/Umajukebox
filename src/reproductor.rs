@@ -63,6 +63,8 @@ struct Pagina {
     boton: Option<Boton>,
     fin: bool,
     #[serde(default)]
+    grande: bool,
+    #[serde(default)]
     salto: Option<String>,
     vol: f32,
 }
@@ -94,7 +96,7 @@ const VIGILANTE: &str = r#"(()=>{
   window.addEventListener('wheel', e => { if (U.recuadro) e.preventDefault(); }, { capture: true, passive: false });
   const contar = fin => { const v = document.querySelector('video'); window.ipc.postMessage(JSON.stringify({
     host: location.host, id: U.mia || id(), t: v ? v.currentTime : 0, d: v && isFinite(v.duration) ? v.duration : 0,
-    pausa: v ? v.paused : true, anuncio: anuncio(), saltable: !!saltar(), boton: boton(), fin, salto: U.salto,
+    pausa: v ? v.paused : true, anuncio: anuncio(), saltable: !!saltar(), boton: boton(), fin, grande: !!U.grande, salto: U.salto,
     vol: (p => p && p.getVolume ? (p.isMuted() ? 0 : p.getVolume()) : -1)(rep()) })); };
   U.mia = location.pathname === '/watch' ? id() : null; U.suena = null; U.toque = -1e9;
   const callar = () => document.querySelectorAll('video').forEach(v => v.pause());
@@ -120,9 +122,10 @@ const VIGILANTE: &str = r#"(()=>{
   setInterval(vigilar, 250);
   window.__uma.volumen = x => { window.__uma.vol = x; const p = document.querySelector('#movie_player');
     if (p && p.setVolume) { p.unMute(); p.setVolume(Math.round(x * 100)); } };
+  U.calidad = si => { U.grande = si; const p = rep(); if (p && p.setPlaybackQualityRange) p.setPlaybackQualityRange(...(si ? ['auto'] : ['tiny', 'tiny'])); };
   setInterval(() => { contar(false); }, 500);
   let puesto = null; setInterval(() => { const p = document.querySelector('#movie_player');
-    if (p && p.setVolume && puesto !== id()) { puesto = id(); window.__uma.volumen(window.__uma.vol); } }, 300);
+    if (p && p.setVolume && puesto !== id()) { puesto = id(); window.__uma.volumen(window.__uma.vol); U.calidad(!!U.grande); } }, 300);
 })();"#;
 
 const SIN_COOKIES: &str = r#"(()=>{
@@ -477,6 +480,9 @@ pub fn ejecutar(datos: PathBuf, extensiones: PathBuf) -> Result<()> {
                     (r, _) => quitar_recuadro(r),
                 }
                 let a_la_vista = ventana.is_visible() && recuadro.is_none();
+                if p.grande != a_la_vista {
+                    ejecutar(&format!("window.__uma&&window.__uma.calidad({a_la_vista})"));
+                }
                 let cookies = p.host.starts_with("consent.");
                 if cookies && !a_la_vista {
                     ejecutar(SIN_COOKIES);

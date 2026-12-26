@@ -3,7 +3,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 
-const TOPE: u64 = 300 << 20;
+const TOPE: u64 = 2 << 30;
 const NO: &str = "Ahí no hay ninguna extensión de Chrome";
 
 #[derive(Clone, Debug, PartialEq)]

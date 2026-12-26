@@ -66,7 +66,7 @@ Todo está en el **Menú**:
 
 Menú → **Extensiones** le pone extensiones de Chrome al navegador que hace sonar YouTube Music. El botón de la Chrome Web Store solo funciona
 en Chrome y Edge: instálala allí, vuelve al panel y pulsa **Añadir**. También valen archivos `.zip` y `.crx` y carpetas. No se actualizan
-solas: cuando tu navegador tenga otra versión, saldrá **Actualizar**.
+solas: cuando tu navegador tenga otra versión, saldrá **Actualizar**. Las muy grandes gastan bastante memoria: AdBlock, unos 500 MB.
 
 ## Mods
 
