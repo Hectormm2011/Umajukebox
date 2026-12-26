@@ -50,6 +50,7 @@ impl App {
                 Pestana::Cola if !self.guardado.cola.is_empty() => {
                     if ui.button(self.t("Vaciar la cola", "Empty the queue")).clicked() {
                         self.guardado.cola.clear();
+                        self.ya_contadas.clear();
                         self.cambiado();
                     }
                 }

@@ -2,6 +2,22 @@
 
 Every version, with its installer, is in [Releases](../../releases). / Todas, con su instalador, están en [Releases](../../releases).
 
+## 1.2.4
+
+- When a YouTube ad can be skipped, YouTube's own Skip button shows up in a corner of the cover: one click, and no window opens. If the
+  button can't be found, **Skip ad** still opens YouTube Music's window.
+- YouTube ads are recognised in more ways.
+- Back always returns to the previous song, on shuffle too, and Next then takes you back to the one you were on.
+- Fixed the eyes of many mods: holes, missing colours, wrong textures, or eyes hidden or out of place.
+
+<!-- -->
+
+- Cuando un anuncio de YouTube se puede saltar, el propio botón «Saltar» de YouTube sale en una esquina de la carátula: un clic, y no se abre
+  ninguna ventana. Si no se encuentra el botón, **Saltar anuncio** sigue abriendo la ventana de YouTube Music.
+- Los anuncios de YouTube se reconocen de más maneras.
+- Atrás vuelve siempre a la canción anterior, también en aleatorio, y Siguiente te devuelve a la que estabas oyendo.
+- Arreglados los ojos de muchos mods: con agujeros, sin color, con otra textura, escondidos o fuera de su sitio.
+
 ## 1.2.3
 
 - A **Skip ad** button shows up when a YouTube ad can be skipped: it opens YouTube Music's window so you can press Skip, and the window

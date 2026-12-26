@@ -260,6 +260,8 @@ pub struct App {
     turno: u64,
     ajena: bool,
     pasadas: Vec<Cancion>,
+    /// Las que vuelven a sonar por ir atrás: los amigos ya las recibieron, si les tocaba.
+    ya_contadas: Vec<Fuente>,
     segundo: f32,
     duracion: f32,
     pausada: bool,
@@ -267,6 +269,15 @@ pub struct App {
     anuncio: bool,
     /// El anuncio ya tiene puesto su botón de saltar.
     saltable: bool,
+    /// Se sabe dónde está ese botón: se puede enseñar encima de la caja.
+    boton_de_yt: bool,
+    /// El sitio que se le ha dado, en píxeles de la ventana.
+    recuadro: Option<[i32; 4]>,
+    /// Ya se ve, y desde cuándo se espera.
+    recuadro_puesto: bool,
+    recuadro_desde: f64,
+    /// El identificador de esta ventana.
+    ventana: isize,
     /// La que ya se ha llevado su Umazed! desde que empezó a sonar.
     umazed_a: Option<(Fuente, String)>,
     /// Cuándo se puso la que suena.
@@ -439,12 +450,18 @@ impl App {
             turno: 0,
             ajena: false,
             pasadas: vec![],
+            ya_contadas: vec![],
             segundo: 0.0,
             duracion: 0.0,
             pausada: false,
             cargando: false,
             anuncio: false,
             saltable: false,
+            boton_de_yt: false,
+            recuadro: None,
+            recuadro_puesto: false,
+            recuadro_desde: 0.0,
+            ventana: 0,
             umazed_a: None,
             puesta_a: 0.0,
             yt_util: 0.0,
@@ -920,7 +937,8 @@ impl App {
         self.cambiado();
         self.actual = Some(c.clone());
         self.mirar_likes(&c);
-        if !otra_vuelta {
+        let contada = self.ya_contadas.iter().position(|f| *f == c.fuente).map(|i| self.ya_contadas.swap_remove(i)).is_some();
+        if !otra_vuelta && !contada {
             self.contar_a_los_amigos(&c);
         }
         let r = match &c.fuente {
@@ -1018,7 +1036,14 @@ impl App {
         }
         self.fallos += 1;
         self.cargando = false;
-        if self.fallos < 3 && (!self.guardado.cola.is_empty() || self.guardado.peticiones_ajenas) { self.siguiente() } else { self.pausada = true }
+        if self.fallos < 3 && (!self.guardado.cola.is_empty() || self.guardado.peticiones_ajenas) {
+            let mala = self.actual.as_ref().map(|c| c.fuente.clone());
+            self.siguiente();
+            // Si no, «Atrás» volvería siempre a la que no suena.
+            self.pasadas.retain(|c| Some(&c.fuente) != mala.as_ref());
+        } else {
+            self.pausada = true;
+        }
     }
 
     /// La ventana de YouTube Music es un navegador entero, con lo que gasta: sin canciones suyas
@@ -1149,10 +1174,17 @@ impl App {
     fn anterior(&mut self) {
         if self.en_externo().is_some() {
             let _ = self.mandos.send(Mando::Anterior);
-        } else if self.segundo > 5.0 || self.pasadas.is_empty() {
-            self.ir(0.0);
         } else if let Some(c) = self.pasadas.pop() {
+            // La de ahora vuelve a esperar la primera: «Siguiente» regresa a ella.
+            if let Some(a) = self.actual.clone() {
+                self.ya_contadas.push(a.fuente.clone());
+                self.guardado.cola.insert(0, a);
+            }
+            self.ya_contadas.push(c.fuente.clone());
+            self.fallos = 0;
             self.poner(c, false);
+        } else {
+            self.ir(0.0);
         }
     }
 
@@ -1237,6 +1269,8 @@ impl App {
     }
 
     fn pedir(&mut self, c: Cancion, ya: bool) {
+        // Pedirla otra vez sí cuenta.
+        self.ya_contadas.retain(|f| *f != c.fuente);
         if ya || self.actual.is_none() || self.ajena || self.pausada && self.guardado.cola.is_empty() {
             if let Some(a) = self.actual.clone() {
                 self.pasadas.push(a);
@@ -1275,9 +1309,12 @@ impl App {
         while let Ok(a) = self.yt_avisos.1.try_recv() {
             let suya = |x: &str| matches!(self.actual.as_ref().map(|c| &c.fuente), Some(Fuente::YouTube(id)) if id == x);
             match a {
-                Aviso::Estado { id, segundo, duracion, pausa, anuncio, saltable, volumen } if suya(&id) => {
+                Aviso::Estado { id, segundo, duracion, pausa, anuncio, saltable, boton, volumen } if suya(&id) => {
                     self.yt_volumen = volumen;
-                    (self.anuncio, self.saltable) = (anuncio, saltable);
+                    (self.anuncio, self.saltable, self.boton_de_yt) = (anuncio, saltable, boton);
+                    if !boton {
+                        self.recuadro = None; // ya se ha quitado solo
+                    }
                     if anuncio {
                         self.cargando = false;
                     } else {
@@ -1298,9 +1335,15 @@ impl App {
                     self.avisar(s);
                 }
                 Aviso::Visible(v) => self.yt_visible = v,
+                Aviso::Recuadro(v) => {
+                    self.recuadro_puesto = v;
+                    self.recuadro_desde = ahora;
+                }
                 Aviso::Cerrado => {
                     self.yt = None;
                     self.yt_visible = false;
+                    self.recuadro = None;
+                    self.recuadro_puesto = false;
                     if matches!(self.actual.as_ref().map(|c| &c.fuente), Some(Fuente::YouTube(_))) {
                         self.pausada = true;
                         self.cargando = false;

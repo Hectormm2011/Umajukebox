@@ -10,6 +10,7 @@ use crate::{
     reproductor::Orden,
 };
 use eframe::egui_glow;
+use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use egui::{Align2, Color32, Key, Rect, Sense, Shape, Stroke, StrokeKind, Ui, epaint::PaintCallback, pos2, vec2};
 use std::sync::Arc;
 
@@ -60,7 +61,12 @@ impl eframe::App for App {
         if !self.guion.is_empty() { self.medida.partes[0].push(t.elapsed().as_secs_f32() * 1000.0); }
     }
 
-    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, marco: &mut eframe::Frame) {
+        if self.ventana == 0
+            && let Ok(RawWindowHandle::Win32(h)) = marco.window_handle().map(|h| h.as_raw())
+        {
+            self.ventana = h.hwnd.get();
+        }
         let t = std::time::Instant::now();
         let zona = ui.max_rect();
         let l = Lienzo::nuevo(zona);
@@ -309,16 +315,37 @@ impl App {
         }
     }
 
-    /// Durante un anuncio de YouTube. Al pulsarlo sale la ventana de YouTube Music, que es donde se salta.
+    /// Durante un anuncio de YouTube. Cuando se puede saltar, encima sale el botón de YouTube; si no se
+    /// encuentra dónde está, al pulsar el cartel se abre la ventana de YouTube Music.
     fn cartel_de_anuncio(&mut self, ui: &mut Ui, l: &Lienzo) {
+        // En la esquina de la carátula, sin salirse de ella.
+        let r = l.r(595.0, 1102.0, 893.0, 1160.0);
+        // Con un panel delante, no: el recuadro es otra ventana y saldría por encima.
+        let libre = self.panel.is_none();
+        let cabe = self.anuncio && self.saltable && self.boton_de_yt && !self.yt_visible && self.ventana != 0;
+        let k = ui.ctx().pixels_per_point();
+        let sitio = (cabe && libre).then(|| [r.left(), r.top(), r.width(), r.height()].map(|x| (x * k).round() as i32));
+        if self.recuadro != sitio
+            && let Some(y) = &mut self.yt
+        {
+            let _ = y.mandar(&Orden::Recuadro { caja: self.ventana, sitio });
+            if self.recuadro.is_none() {
+                self.recuadro_desde = self.ahora();
+            }
+            self.recuadro = sitio;
+        }
         if !self.anuncio || self.yt.is_none() {
             return;
         }
-        let r = l.r(485.0, 1106.0, 905.0, 1172.0);
         let b = ui.interact(r, ui.scope_id().with("anuncio"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        let (s, fondo) = if self.saltable { (self.t("Saltar anuncio", "Skip ad"), VERDE) } else { (self.t("Anuncio de YouTube", "YouTube ad"), Color32::from_black_alpha(190)) };
-        ui.painter().rect_filled(r, 0.0, fondo);
-        texto(ui, r.center(), Align2::CENTER_CENTER, s, l.letra(if self.saltable { 38.0 } else { 32.0 }), BLANCO, r.width() * 0.92);
+        // Si en unos segundos no ha salido, se vuelve a lo de abrir la ventana.
+        let abrir = self.saltable && !(cabe && (self.recuadro_puesto || !libre || self.ahora() - self.recuadro_desde < 3.0));
+        if cabe && self.recuadro_puesto {
+            return;
+        }
+        let (s, fondo) = if abrir { (self.t("Saltar anuncio", "Skip ad"), VERDE) } else { (self.t("Anuncio de YouTube", "YouTube ad"), Color32::from_black_alpha(190)) };
+        ui.painter().rect_filled(r, r.height() / 2.0, fondo);
+        texto(ui, r.center(), Align2::CENTER_CENTER, s, l.letra(if abrir { 32.0 } else { 28.0 }), BLANCO, r.width() * 0.88);
         let ayuda = self.t("Abre la ventana de YouTube Music para que pulses «Saltar». Luego se esconde sola", "Opens YouTube Music's window so you can press Skip. It hides itself afterwards");
         if b.on_hover_text(ayuda).clicked()
             && let Some(y) = &mut self.yt

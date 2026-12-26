@@ -37,6 +37,10 @@ impl Malla {
 pub struct Imagen {
     pub ancho: u32,
     pub alto: u32,
+    /// Qué hay fuera de sus bordes, como lo dice OpenGL: se repite, en espejo o sigue el borde.
+    pub fuera: [u32; 2],
+    /// Por debajo de esta opacidad no se ve, y por encima se ve del todo.
+    pub corte: Option<f32>,
     /// Se vacía al pasarla a la gráfica: sin comprimir ocupan muchísimo.
     pub rgba: std::sync::Mutex<Vec<u8>>,
 }
@@ -82,6 +86,33 @@ pub struct Capa<'a> {
     pub peso: f32,
 }
 
+/// Cómo usa un material una imagen.
+#[derive(PartialEq)]
+struct Uso {
+    imagen: usize,
+    modo: gltf::material::AlphaMode,
+    corte: f32,
+    color: [f32; 4],
+    fuera: [u32; 2],
+}
+
+impl Uso {
+    fn aplicar(&self, (ancho, alto, rgba): &(u32, u32, Vec<u8>)) -> Imagen {
+        use gltf::material::AlphaMode as A;
+        let mut rgba = rgba.clone();
+        if self.color != [1.0; 4] {
+            // El color va en luz lineal, y la imagen no.
+            let k: [f32; 4] = std::array::from_fn(|i| self.color[i].clamp(0.0, 1.0).powf(if i < 3 { 1.0 / 2.2 } else { 1.0 }));
+            rgba.chunks_exact_mut(4).for_each(|p| p.iter_mut().zip(k).for_each(|(c, k)| *c = (*c as f32 * k + 0.5) as u8));
+        }
+        // Sin transparencia, lo que diga la imagen de ella no cuenta: el juego tampoco lo mira.
+        if self.modo == A::Opaque {
+            rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        }
+        Imagen { ancho: *ancho, alto: *alto, fuera: self.fuera, corte: (self.modo == A::Mask).then_some(self.corte), rgba: rgba.into() }
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct Extras {
     tela: Vec<Pieza>,
@@ -120,35 +151,59 @@ impl Modelo {
         }
 
         let mut mallas = Vec::new();
+        // La misma imagen puede ir con transparencia en un material y sin ella, o con otro color, en otro.
+        let mut usos: Vec<Uso> = Vec::new();
         for n in doc.nodes() {
             let Some(m) = n.mesh() else { continue };
             for p in m.primitives() {
                 let l = p.reader(datos);
-                let pos: Vec<Vec3> = l.read_positions().context("malla sin posiciones")?.map(Vec3::from).collect();
+                let mut pos: Vec<Vec3> = l.read_positions().context("malla sin posiciones")?.map(Vec3::from).collect();
                 let v = pos.len();
+                if let (Some(pesos), nuestras) = (m.weights(), &mut pos) {
+                    // Las formas que el modelo lleva ya puestas: la de los ojos, la de la cara…
+                    for ((mueve, _, _), &peso) in l.read_morph_targets().zip(pesos).filter(|x| *x.1 != 0.0) {
+                        for (p, d) in nuestras.iter_mut().zip(mueve.into_iter().flatten()) {
+                            *p += Vec3::from(d) * peso;
+                        }
+                    }
+                }
                 let material = p.material();
                 // Hay texturas con varios dibujos (los ojos, cuatro columnas) y se usa solo un trozo.
-                let (mover, medida) = material
-                    .pbr_metallic_roughness()
-                    .base_color_texture()
-                    .and_then(|t| t.texture_transform())
+                let color = material.pbr_metallic_roughness().base_color_texture();
+                let cambio = color.as_ref().and_then(|t| t.texture_transform());
+                let cual_uv = cambio.as_ref().and_then(|t| t.tex_coord()).or(color.as_ref().map(|t| t.tex_coord())).unwrap_or(0);
+                let (mover, medida, giro) = cambio
                     // El panel de luces no: ese lo dibuja la app, y así repetiría el texto 48 veces.
                     .filter(|_| n.name() != Some("musicname"))
-                    .map_or(([0.0; 2], [1.0; 2]), |t| (t.offset(), t.scale()));
-                let trozo = |[x, y]: [f32; 2]| [x * medida[0] + mover[0], y * medida[1] + mover[1]];
+                    .map_or(([0.0; 2], [1.0; 2], 0.0), |t| (t.offset(), t.scale(), t.rotation()));
+                let (sen, cos) = giro.sin_cos();
+                let trozo = |[x, y]: [f32; 2]| {
+                    let (x, y) = (x * medida[0], y * medida[1]);
+                    [x * cos + y * sen + mover[0], y * cos - x * sen + mover[1]]
+                };
                 mallas.push(Malla {
                     nodo: n.index(),
                     piel: n.skin().map(|s| s.index()),
                     nor: l.read_normals().map_or(vec![Vec3::Z; v], |x| x.map(Vec3::from).collect()),
                     contorno: contorno(&p, &datos).unwrap_or(vec![1.0; v]),
-                    uv: l.read_tex_coords(0).map_or(vec![[0.0; 2]; v], |x| x.into_f32().map(trozo).collect()),
+                    uv: l.read_tex_coords(cual_uv).map_or(vec![[0.0; 2]; v], |x| x.into_f32().map(trozo).collect()),
                     huesos: l.read_joints(0).map_or(vec![], |x| x.into_u16().collect()),
                     pesos: l.read_weights(0).map_or(vec![], |x| x.into_f32().collect()),
                     indices: l.read_indices().map_or((0..v as u32).collect(), |x| x.into_u32().collect()),
-                    imagen: material
-                        .pbr_metallic_roughness()
-                        .base_color_texture()
-                        .map(|t| t.texture().source().index()),
+                    imagen: color.map(|t| {
+                        let (t, s) = (t.texture(), t.texture().sampler());
+                        let u = Uso {
+                            imagen: t.source().index(),
+                            modo: material.alpha_mode(),
+                            corte: material.alpha_cutoff().unwrap_or(0.5),
+                            color: material.pbr_metallic_roughness().base_color_factor(),
+                            fuera: [s.wrap_s().as_gl_enum(), s.wrap_t().as_gl_enum()],
+                        };
+                        usos.iter().position(|x| *x == u).unwrap_or_else(|| {
+                            usos.push(u);
+                            usos.len() - 1
+                        })
+                    }),
                     mezcla: material.alpha_mode() == gltf::material::AlphaMode::Blend,
                     pos,
                 });
@@ -196,7 +251,7 @@ impl Modelo {
             animaciones.insert(a.name().unwrap_or_default().to_owned(), Animacion { canales, duracion });
         }
 
-        let imagenes = imagenes
+        let imagenes: Vec<(u32, u32, Vec<u8>)> = imagenes
             .into_iter()
             .map(|i| {
                 use gltf::image::Format as F;
@@ -210,9 +265,10 @@ impl Modelo {
                     F::R16 => i.pixels.chunks_exact(2).flat_map(|p| [p[1], p[1], p[1], 255]).collect(),
                     f => anyhow::bail!("formato de imagen no previsto: {f:?}"),
                 };
-                Ok(Imagen { ancho: i.width, alto: i.height, rgba: rgba.into() })
+                Ok((i.width, i.height, rgba))
             })
             .collect::<Result<_>>()?;
+        let imagenes = usos.iter().map(|u| u.aplicar(&imagenes[u.imagen])).collect();
         let mut m = Self { nodos, orden, mallas, pieles, imagenes, animaciones, escala: 1.0, raiz: Mat4::IDENTITY, tela: None };
         if let Some(piezas) = doc.as_json().extras.as_ref().and_then(|x| serde_json::from_str::<Extras>(x.get()).ok()) {
             // Los datos del juego van en las medidas del esqueleto, antes de darle su estatura.
@@ -231,6 +287,21 @@ impl Modelo {
         self.animaciones = otro.animaciones;
         for a in self.animaciones.values_mut() {
             a.canales.retain_mut(|c| pareja[c.nodo].map(|n| c.nodo = n).is_some());
+        }
+        self.que_no_falte_la_cara();
+    }
+
+    /// Hay una copia de cada ojo, boca y ceja por gesto, y cada baile enseña la suya. Si a este modelo le
+    /// falta esa, se queda con la que lleva puesta: esconderlas todas lo dejaría sin ojos.
+    pub(crate) fn que_no_falte_la_cara(&mut self) {
+        let nodos = &self.nodos;
+        let pieza = |n: usize| nodos[n].nombre.rsplit_once('_').map_or("", |x| x.0);
+        for a in self.animaciones.values_mut() {
+            let se_ven: std::collections::HashSet<String> = a.canales.iter()
+                .filter(|c| c.propiedad == Propiedad::Escalar && c.valores.iter().any(|v| v.truncate() != Vec3::ZERO))
+                .map(|c| pieza(c.nodo).to_owned())
+                .collect();
+            a.canales.retain(|c| c.propiedad != Propiedad::Escalar || !pieza(c.nodo).starts_with("M_") || se_ven.contains(pieza(c.nodo)));
         }
     }
 

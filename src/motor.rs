@@ -125,9 +125,13 @@ impl ModeloGl {
     /// Sube una textura, o todas las mallas; dice si ya está completo. Repartirlo en varios
     /// fotogramas evita que la imagen se congele al cambiar de personaje.
     fn subir_algo(&mut self, gl: &glow::Context) -> Result<bool> {
-        if let Some(Imagen { ancho, alto, rgba }) = self.modelo.imagenes.get(self.texturas.len()) {
+        if let Some(Imagen { ancho, alto, rgba, fuera, .. }) = self.modelo.imagenes.get(self.texturas.len()) {
             let puntos = std::mem::take(&mut *rgba.lock().unwrap());
             self.texturas.push(textura(gl, *ancho, *alto, &puntos, true)?);
+            unsafe {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, fuera[0] as i32);
+                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, fuera[1] as i32);
+            }
             return Ok(false);
         }
         let modelo = &self.modelo;
@@ -500,8 +504,8 @@ impl Motor {
                 unsafe { gl.depth_mask(!mezcla) };
                 for (i, m) in c.mallas.iter().enumerate().filter(|(i, _)| c.modelo.mallas[*i].mezcla == mezcla) {
                     // Los ojos y la boca (lo que va sin piel) solo por delante: la boca lleva pegada otra
-                    // cara del revés, de color piel, que la taparía.
-                    let suelta = !c.modelo.mallas[i].con_piel();
+                    // cara del revés, de color piel, que la taparía. Los modelos de fuera pueden llevar un ojo en espejo.
+                    let suelta = !c.modelo.mallas[i].con_piel() && c.modelo.nodos[c.modelo.mallas[i].nodo].nombre.starts_with("M_");
                     if suelta {
                         unsafe {
                             gl.enable(glow::CULL_FACE);

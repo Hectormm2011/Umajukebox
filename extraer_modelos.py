@@ -620,9 +620,11 @@ class Exportador:
         for a in candidatas:
             datos = leer_asset(self.persistent, a)
             if datos:
-                for o in UnityPy.load(datos).objects:
-                    if o.type.name == "Texture2D":
-                        return o.read()
+                # Un mod puede llevar varias en el mismo archivo: la que se llama como él.
+                todas = [o.read() for o in UnityPy.load(datos).objects if o.type.name == "Texture2D"]
+                suya = a.nombre.rsplit("/", 1)[-1]
+                if todas:
+                    return next((x for x in todas if x.m_Name.lower() == suya), todas[0])
         return None
 
     def material(self, renderer, pptr) -> int | None:
@@ -677,6 +679,9 @@ class Exportador:
     def transparencia(self, mat) -> str:
         """OPAQUE, MASK, BLEND, MULTIPLICA o SUMA, según el shader del juego."""
         info = self.shaders.get(str(mat.m_Shader.m_PathID), {})
+        if not info and (parte := re.search("_(cheek|mayu)", mat.m_Name.lower())):
+            # Un mod con su propia copia del shader: se sabe por la pieza de la cara que es.
+            return "MULTIPLICA" if parte[1] == "cheek" else "BLEND"
         floats = dict(mat.m_SavedProperties.m_Floats)
         cola = mat.m_CustomRenderQueue if mat.m_CustomRenderQueue > 0 else info.get("cola", 2000)
         # cada factor es un número fijo o el nombre de una propiedad del material
@@ -725,6 +730,9 @@ class Exportador:
             malla = self.p.seguir(self.p.principal, ref)
             if malla is not None and malla.m_Name.startswith("M_Tear") and "normal" in self.t:
                 continue  # las lágrimas, que el juego lleva ocultas
+            mats = [self.p.seguir(archivo_de(r), m) for m in r.m_Materials or []] if "normal" in self.t else []
+            if mats and all(m is not None and "_tear" in m.m_Name.lower() for m in mats):
+                continue  # las mismas, con otro nombre en un mod
             if malla is None or nodo is None:
                 if ref and ref.m_PathID:
                     self.avisos.append(f"{self.g.j['nodes'][nodo]['name'] if nodo is not None else '?'}: "

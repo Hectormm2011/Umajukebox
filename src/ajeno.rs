@@ -152,6 +152,7 @@ fn pasar_bailes(m: &mut Modelo, chibi: &mut Modelo, pares: &HashMap<usize, usize
         hechas.insert(nombre.clone(), crate::modelo::Animacion { canales, duracion: a.duracion });
     }
     m.animaciones = hechas;
+    m.que_no_falte_la_cara();
 }
 
 // -------------------------------------------------------------------- qué hueso es cada uno
@@ -284,34 +285,37 @@ fn preparar_imagenes(m: &mut Modelo, ruta: &Path) -> Result<()> {
     let vacio = vec![];
     let materiales = doc["materials"].as_array().unwrap_or(&vacio);
     let mut i = 0;
-    let mut opacas: HashMap<usize, bool> = HashMap::new();
+    let mut turno = vec![(false, 0); m.mallas.len()];
     for n in doc["nodes"].as_array().unwrap_or(&vacio) {
         let Some(malla) = n["mesh"].as_u64() else { continue };
         for p in doc["meshes"][malla as usize]["primitives"].as_array().unwrap_or(&vacio) {
             let Some(malla) = m.mallas.get_mut(i) else { break };
             i += 1;
-            let mat = p["material"].as_u64().and_then(|x| materiales.get(x as usize));
+            let cual = p["material"].as_u64().map(|x| x as usize);
+            let mat = cual.and_then(|x| materiales.get(x));
+            // Lo transparente va en el orden que diga el modelo: los brillos, encima del ojo.
+            let cola = cual.and_then(|x| doc["extensions"]["VRM"]["materialProperties"][x]["renderQueue"].as_i64())
+                .or(mat.and_then(|x| x["extensions"]["VRMC_materials_mtoon"]["renderQueueOffsetNumber"].as_i64()));
+            turno[i - 1] = (malla.mezcla, cola.unwrap_or(0));
             let modo = mat.and_then(|x| x["alphaMode"].as_str()).unwrap_or("OPAQUE");
             let color = mat.map_or(&Value::Null, |x| &x["pbrMetallicRoughness"]["baseColorFactor"]);
-            match malla.imagen {
-                Some(t) => *opacas.entry(t).or_insert(true) &= modo == "OPAQUE",
-                None => {
-                    let c = |k: usize| color[k].as_f64().unwrap_or(1.0).clamp(0.0, 1.0);
-                    let v = |k| (c(k).powf(1.0 / 2.2) * 255.0) as u8;
-                    malla.imagen = Some(m.imagenes.len());
-                    let alfa = if modo == "BLEND" { (c(3) * 255.0) as u8 } else { 255 };
-                    m.imagenes.push(crate::modelo::Imagen { ancho: 1, alto: 1, rgba: vec![v(0), v(1), v(2), alfa].into() });
-                }
+            if malla.imagen.is_none() {
+                let c = |k: usize| color[k].as_f64().unwrap_or(1.0).clamp(0.0, 1.0);
+                let v = |k| (c(k).powf(1.0 / 2.2) * 255.0) as u8;
+                malla.imagen = Some(m.imagenes.len());
+                let alfa = if modo == "BLEND" { (c(3) * 255.0) as u8 } else { 255 };
+                m.imagenes.push(crate::modelo::Imagen { ancho: 1, alto: 1, fuera: [10497; 2], corte: None, rgba: vec![v(0), v(1), v(2), alfa].into() });
             }
         }
     }
-    let mezclan: Vec<usize> = m.mallas.iter().filter(|x| x.mezcla).filter_map(|x| x.imagen).collect();
-    for (i, x) in m.imagenes.iter_mut().enumerate() {
+    let mut orden: Vec<_> = std::mem::take(&mut m.mallas).into_iter().zip(turno).collect();
+    orden.sort_by_key(|x| x.1);
+    m.mallas = orden.into_iter().map(|x| x.0).collect();
+    for x in &mut m.imagenes {
         let mut rgba = std::mem::take(x.rgba.get_mut().unwrap());
-        if opacas.get(&i) == Some(&true) {
-            rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
-        } else if !mezclan.contains(&i) {
-            rgba.chunks_exact_mut(4).for_each(|p| p[3] = if p[3] < 128 { 0 } else { 255 });
+        if let Some(corte) = x.corte {
+            let corte = (corte * 255.0).ceil();
+            rgba.chunks_exact_mut(4).for_each(|p| p[3] = if (p[3] as f32) < corte { 0 } else { 255 });
         }
         if x.ancho.max(x.alto) > TOPE {
             let foto = image::RgbaImage::from_raw(x.ancho, x.alto, rgba).context("Ese archivo está dañado")?;
