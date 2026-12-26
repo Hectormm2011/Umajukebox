@@ -13,11 +13,11 @@ pub fn cargar(ruta: &Path, mut chibi: Modelo) -> Result<(Modelo, bool)> {
     ensure!(!m.mallas.is_empty(), "Ese archivo no tiene ningún modelo");
     preparar_imagenes(&mut m, ruta)?;
     let sitio = |m: &Modelo, n: &str| m.nodos.iter().position(|x| x.nombre == n);
-    let del_juego = ["Hip", "Chest", "Head", "Arm_L", "Elbow_R", "Thigh_L", "Knee_R"].iter().all(|n| sitio(&m, n).is_some());
-    if del_juego {
-        let (a, b) = (sitio(&m, "Hip").unwrap(), sitio(&chibi, "Hip").unwrap());
-        let alto = |m: &Modelo, i: usize| m.postura(&[])[i].w_axis.y;
-        let es_chibi = (0.7..1.4).contains(&(alto(&m, a) / alto(&chibi, b)));
+    let nombres_del_juego = ["Hip", "Chest", "Head", "Arm_L", "Elbow_R", "Thigh_L", "Knee_R"].iter().all(|n| sitio(&m, n).is_some());
+    let alto = |m: &Modelo| sitio(m, "Hip").map_or(0.0, |i| m.postura(&[])[i].w_axis.y);
+    let veces = alto(&m) / alto(&chibi);
+    if nombres_del_juego && (0.2..12.0).contains(&veces) {
+        let es_chibi = (0.7..1.4).contains(&veces);
         let igual = chibi.nodos.iter().filter(|n| n.nombre.ends_with(['L', 'R'])).all(|n| sitio(&m, &n.nombre).is_none_or(|i| m.nodos[i].r.angle_between(n.r) < 0.05));
         if !igual {
             let pares = chibi.nodos.iter().enumerate().filter_map(|(j, n)| Some((sitio(&m, &n.nombre)?, j))).collect();
@@ -173,19 +173,58 @@ fn huesos_de_vrm(ruta: &Path) -> Option<HashMap<String, usize>> {
 fn huesos_por_nombre(m: &Modelo) -> HashMap<String, usize> {
     let mut r: HashMap<String, usize> = HashMap::new();
     let mut tronco = vec![];
+    let mut rodillas: HashMap<&str, Vec<usize>> = HashMap::new();
+    let sube = |i: usize| std::iter::successors(Some(i), |&i| m.nodos[i].padre);
     for &i in &m.orden {
         let Some((parte, lado)) = que_hueso(&m.nodos[i].nombre) else { continue };
-        if parte == "Chest" {
-            tronco.push(i);
-            continue;
+        match parte {
+            "Chest" => {
+                tronco.push(i);
+                continue;
+            }
+            "Knee" => rodillas.entry(lado).or_default().push(i),
+            _ => {}
         }
         let n = if lado.is_empty() { parte.to_owned() } else { format!("{parte}_{lado}") };
         r.entry(n).or_insert(i);
     }
-    if let (Some(&a), Some(&b)) = (tronco.first(), tronco.last()) {
+    for lado in ["L", "R"] {
+        let de = |n: &str| format!("{n}_{lado}");
+        let cadera = r.remove(&de("Hip"));
+        if !r.contains_key(&de("Thigh")) {
+            let l = rodillas.get(lado).map(Vec::as_slice).unwrap_or_default();
+            if let Some(i) = cadera {
+                r.insert(de("Thigh"), i);
+            } else if let Some(&b) = l.get(1).filter(|&&b| sube(b).any(|x| x == l[0])) {
+                r.extend([(de("Thigh"), l[0]), (de("Knee"), b)]);
+            }
+        }
+        if !r.contains_key(&de("Arm")) && let Some(i) = r.remove(&de("Shoulder")) {
+            r.insert(de("Arm"), i);
+        }
+    }
+    let juntos = |a: &str, b: &str| {
+        let (a, b) = (*r.get(a)?, *r.get(b)?);
+        sube(a).skip(1).find(|x| sube(b).skip(1).any(|y| y == *x))
+    };
+    if let Some(i) = juntos("Thigh_L", "Thigh_R").filter(|_| !r.contains_key("Hip")) {
+        r.insert("Hip".into(), i);
+    }
+    tronco.retain(|i| r.get("Hip") != Some(i));
+    let brazo = r.get("Arm_L").or(r.get("Arm_R")).copied();
+    let sujeta = |i: usize| brazo.is_some_and(|b| sube(b).any(|x| x == i));
+    let pecho = tronco.iter().copied().filter(|&i| sujeta(i)).last().or(tronco.last().copied());
+    if let (Some(&a), Some(b)) = (tronco.first(), pecho) {
         r.insert("Waist".into(), a);
         if a != b {
             r.insert("Chest".into(), b);
+        }
+        let mut cuello: Vec<usize> = tronco.iter().copied().filter(|&i| i != b && sube(i).any(|x| x == b)).collect();
+        if !r.contains_key("Head") && let Some(i) = cuello.pop() {
+            r.insert("Head".into(), i);
+        }
+        if !r.contains_key("Neck") && let Some(&i) = cuello.first() {
+            r.insert("Neck".into(), i);
         }
     }
     r
@@ -217,13 +256,13 @@ fn que_hueso(nombre: &str) -> Option<(&'static str, &'static str)> {
     };
     if lado.is_empty() {
         return Some((
-            if hay(&["hips", "pelvis", "センター"]) || junto == "hip" {
+            if hay(&["hips", "pelvis", "センター"]) || p.contains(&"hip") {
                 "Hip"
-            } else if hay(&["spine", "chest", "上半身"]) {
+            } else if hay(&["spine", "chest", "torso", "abdomen", "上半身"]) {
                 "Chest"
             } else if hay(&["neck"]) || junto == "首" {
                 "Neck"
-            } else if junto == "head" || junto == "頭" {
+            } else if p.contains(&"head") || junto == "頭" {
                 "Head"
             } else {
                 return None;
@@ -234,18 +273,20 @@ fn que_hueso(nombre: &str) -> Option<(&'static str, &'static str)> {
     Some((
         if hay(&["upleg", "upperleg", "thigh"]) || junto == "左足" || junto == "右足" {
             "Thigh"
-        } else if hay(&["foot", "ankle", "足首"]) {
+        } else if hay(&["foot", "ankle", "shoe", "足首"]) {
             "Ankle"
         } else if hay(&["calf", "knee", "shin", "leg", "ひざ"]) {
             "Knee"
-        } else if hay(&["shoulder", "clavicle", "collar", "肩"]) {
+        } else if hay(&["shoulder", "clavicle", "collar", "scapula", "肩"]) {
             "Shoulder"
         } else if hay(&["forearm", "lowerarm", "elbow", "ひじ"]) {
             "Elbow"
         } else if hay(&["hand", "wrist", "手首"]) {
             "Wrist"
-        } else if hay(&["arm", "腕"]) {
+        } else if hay(&["arm", "shldr", "腕"]) {
             "Arm"
+        } else if p.contains(&"hip") {
+            "Hip"
         } else {
             return None;
         },
@@ -324,6 +365,13 @@ mod pruebas {
             ("上半身2", Some(("Chest", ""))),
             ("LeftToeBase", None),
             ("Hair_L_01", None),
+            ("ValveBiped.Bip01_Head1", Some(("Head", ""))),
+            ("Bip001 Head", Some(("Head", ""))),
+            ("Left leg", Some(("Knee", "L"))),
+            ("lShldrBend", Some(("Arm", "L"))),
+            ("Hip_R", Some(("Hip", "R"))),
+            ("DEF-upperTorso", Some(("Chest", ""))),
+            ("DEF-upper_arm.L.001", Some(("Arm", "L"))),
         ] {
             assert_eq!(que_hueso(n), r, "{n}");
         }

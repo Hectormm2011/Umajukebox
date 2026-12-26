@@ -72,7 +72,7 @@ pub fn sacar(de: &Path, que: Formato, en: &Path, queda: &mut u64, quiero: impl F
                     zip::result::ZipError::UnsupportedArchive(zip::result::ZipError::PASSWORD_REQUIRED) => anyhow!(CLAVE),
                     e => anyhow!(e).context(NO),
                 })?;
-                let ruta = e.name().to_owned();
+                let ruta = nombre_de_zip(e.name_raw(), e.name());
                 if !e.is_dir() && quiero(&ruta) {
                     let mut f = Medido { en: nuevo(&ruta, &mut l)?, queda };
                     io::copy(&mut e, &mut f).map_err(fallo)?;
@@ -127,4 +127,25 @@ pub fn cabeza(ruta: &Path) -> Vec<u8> {
     let mut b = vec![];
     let _ = File::open(ruta).and_then(|f| f.take(16).read_to_end(&mut b));
     b
+}
+
+fn nombre_de_zip(b: &[u8], tal_cual: &str) -> String {
+    if let Ok(s) = std::str::from_utf8(b) {
+        return s.to_owned();
+    }
+    let (s, _, mal) = encoding_rs::SHIFT_JIS.decode(b);
+    let japones = !mal && s.chars().any(|c| ('\u{3040}'..'\u{A000}').contains(&c));
+    if japones { s.into_owned() } else { tal_cual.to_owned() }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn nombres_de_zip() {
+        assert_eq!(nombre_de_zip("モデル.pmx".as_bytes(), "x"), "モデル.pmx");
+        assert_eq!(nombre_de_zip(&encoding_rs::SHIFT_JIS.encode("ウマ娘/顔.png").0, "x"), "ウマ娘/顔.png");
+        assert_eq!(nombre_de_zip(b"dise\xA4o.png", "diseño.png"), "diseño.png");
+    }
 }

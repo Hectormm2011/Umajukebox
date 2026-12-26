@@ -40,7 +40,7 @@ pub(super) fn parece(f: &Path) -> bool {
         return mods::es_carpeta_de_mod(f);
     }
     let e = f.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    ["glb", "vrm", "zip", "7z", "rar"].contains(&e.as_str()) || crate::comprimidos::cabeza(f).starts_with(b"UnityFS") || mods::es_imagen(f)
+    ["glb", "vrm", "zip", "7z", "rar", "gltf", "blend", "fbx", "pmx", "pmd", "dae", "obj"].contains(&e.as_str()) || crate::comprimidos::cabeza(f).starts_with(b"UnityFS") || mods::es_imagen(f)
 }
 
 impl App {
@@ -172,8 +172,8 @@ impl App {
             }
         });
         ui.add(egui::Label::new(egui::RichText::new(self.t(
-            "Valen modelos .glb y .vrm, y los mods del juego vengan como vengan: en .zip, .7z o .rar, en carpetas o sueltos. También puedes arrastrarlos a la ventana.",
-            "You can add .glb and .vrm models, and mods made for the game however they come: .zip, .7z, .rar, folders or loose files. You can also drop them on the window.",
+            "Valen modelos .glb, .vrm, .blend, .fbx, .pmx, .dae y .obj, y los mods del juego vengan como vengan: en .zip, .7z o .rar, en carpetas o sueltos. También puedes arrastrarlos a la ventana.",
+            "You can add .glb, .vrm, .blend, .fbx, .pmx, .dae and .obj models, and mods made for the game however they come: .zip, .7z, .rar, folders or loose files. You can also drop them on the window.",
         )).size(27.0 * l.esc).color(GRIS)).wrap());
         let (mut cambiado, mut quitar, mut ver) = (None, None, None);
         let actual = (self.personaje < PRIMERO).then_some(self.personaje);

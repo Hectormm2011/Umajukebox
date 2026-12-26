@@ -8,7 +8,7 @@ own files, and a chibi dances to them.
 - **Every song, dance, character and outfit** in your copy of the game, chibi or full size.
 - **Synced lyrics** on the jukebox screen, with romaji and translation.
 - **Playlists** that mix songs from anywhere, with shuffle and loop.
-- **Mods**: your own `.glb` / `.vrm` models, and mods made for the game (`.zip`, `.7z`, `.rar` or folders).
+- **Mods**: your own models (`.glb`, `.vrm`, `.blend`, `.fbx`, `.pmx`…), and mods made for the game (`.zip`, `.7z`, `.rar` or folders).
 - **Friends**: add each other by ID, send playlists and now and then get each other's songs.
 - In English, Spanish and Japanese.
 
@@ -35,7 +35,7 @@ Menu → **Mods**, or just drop them on the window: loose files, folders, `.zip`
 
 | File | What it does |
 |---|---|
-| `.glb`, `.vrm` | A new character, a new outfit for someone, or a replacement. It dances if its skeleton is humanoid (VRM, Mixamo, Blender, Unity, MMD names…) |
+| `.glb`, `.vrm`, `.gltf`, `.blend`, `.fbx`, `.pmx`, `.pmd`, `.dae`, `.obj` | A new character, a new outfit for someone, or a replacement. It dances if its skeleton is humanoid (VRM, Mixamo, Blender, Unity, MMD names…); `.obj` files have no skeleton, so they stand still |
 | Modded game files (UnityFS, such as `pfb_bdy1017_00`) | It knows which character and outfit they're for. Use them as an extra outfit or replace the original |
 | Textures as images (`tex_bdy1017_00_diff.png`) | Replace the one with that name |
 
@@ -44,7 +44,9 @@ Game mods are read however they come: with the game's folders (`assets/3d/chara/
 or options, each one is listed and only the default one is on. Sounds, menus and backgrounds are ignored: only characters change.
 
 **Save the dancer** exports the current model as `.glb`, to edit it in Blender.
-Not supported: `.fbx` and `.pmx` (convert them to `.glb` with Blender), facial expressions and cloth physics on your own models.
+`.blend`, `.fbx` and the rest are converted when you add them, without having Blender: add their textures too, in the same folder or archive.
+From a `.blend` it reads the model, the skeleton and each material's colour or texture, but not Blender's effects (outlines, lights, node-made textures).
+Not supported: facial expressions and cloth physics on your own models.
 
 If an archive has a password or won't open, extract it and drop the folder.
 

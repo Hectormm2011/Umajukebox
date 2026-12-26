@@ -9,6 +9,7 @@ mod comprimidos;
 mod despensa;
 mod dibujo;
 mod extensiones;
+mod formatos;
 mod hca;
 mod idiomas;
 mod imagenes;

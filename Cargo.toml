@@ -14,11 +14,14 @@ glam = "0.34.4"
 glow = "0.17"
 flate2 = "1"
 gltf = { version = "1.4.1", features = ["KHR_texture_transform", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_specular", "KHR_materials_ior", "KHR_materials_transmission", "KHR_materials_volume", "extras"] }
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tga", "tiff", "dds"] }
+encoding_rs = "0.8.44"
 lofty = "0.26.0"
 rand = "0.10.5"
 rfd = "0.18.0"
 rodio = "0.23.0"
+roxmltree = "0.21.3"
+ruzstd = "0.9.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"

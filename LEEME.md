@@ -74,7 +74,7 @@ Menú → **Mods**, o arrástralos a la ventana: archivos sueltos, carpetas, `.z
 
 | Archivo | Para qué sirve |
 |---|---|
-| `.glb`, `.vrm` | Un personaje nuevo, un traje nuevo para alguien o un sustituto. Baila si su esqueleto es de persona (VRM, Mixamo, Blender, Unity, MMD…) |
+| `.glb`, `.vrm`, `.gltf`, `.blend`, `.fbx`, `.pmx`, `.pmd`, `.dae`, `.obj` | Un personaje nuevo, un traje nuevo para alguien o un sustituto. Baila si su esqueleto es de persona (VRM, Mixamo, Blender, Unity, MMD…); los `.obj` no llevan esqueleto y se quedan quietos |
 | Archivos modificados del juego (UnityFS, como `pfb_bdy1017_00`) | Sabe solo de qué personaje y traje son. Pueden ser un traje más o sustituir al original |
 | Texturas en imagen (`tex_bdy1017_00_diff.png`) | Cambian la que se llama así |
 
@@ -82,8 +82,10 @@ Los mods del juego se leen vengan como vengan: con las carpetas del juego (`asse
 juego (`dat`) o con cualquier otro nombre; cifrados o sin cifrar; con `setting.json`, `meta.json` o `umml-mod.json`. Si un mod trae varias
 versiones u opciones, salen todas y solo está encendida la de fábrica. Los sonidos, menús y fondos se ignoran: solo cambian los personajes.
 
-**Guardar el que baila** guarda el modelo como `.glb` para cambiarlo con Blender. No valen `.fbx` ni `.pmx` (pásalos a `.glb` con Blender), y
-los modelos propios no cambian de cara ni mueven la ropa. Si un comprimido tiene contraseña o no se abre, descomprímelo y arrastra la carpeta.
+**Guardar el que baila** guarda el modelo como `.glb` para cambiarlo con Blender. Los `.blend`, `.fbx` y demás se convierten solos al
+añadirlos, sin tener Blender: mete también sus texturas, en la misma carpeta o comprimido. De un `.blend` se leen el modelo, el esqueleto y los
+colores o texturas de cada material; los efectos de Blender (contornos, luces, texturas hechas con nodos) no. Los modelos propios no cambian de
+cara ni mueven la ropa. Si un comprimido tiene contraseña o no se abre, descomprímelo y arrastra la carpeta.
 
 ## Amigos
 

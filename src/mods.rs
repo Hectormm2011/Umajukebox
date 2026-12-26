@@ -1,4 +1,7 @@
-use crate::comprimidos::{self, TOPE, cabeza};
+use crate::{
+    comprimidos::{self, TOPE, cabeza},
+    formatos::{self, Cerca, Formato},
+};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -128,6 +131,7 @@ const SOBRAN: [&str; 4] = ["backup", "preview", "previews", "__macosx"];
 const FICHAS: [&str; 7] = ["umml-mod.json", "setting.json", "settings.json", "setting.yml", "setting.yaml", "meta.json", "modinfo.json"];
 const COLECCION: usize = 4;
 const MUCHOS: usize = 30_000;
+const MODELOS: usize = 40;
 
 fn ultimo(ruta: &str) -> &str {
     ruta.rsplit('/').next().unwrap_or(ruta)
@@ -165,7 +169,7 @@ pub fn es_carpeta_de_mod(d: &Path) -> bool {
     let nombre = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
     let suyo = |n: &str| ["assets", "3d", "sourceresources", "edittexture"].contains(&n) || FICHAS.contains(&n);
     let dentro = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten().take(200).map(|e| e.path()).collect::<Vec<_>>();
-    let vale = |p: &Path| suyo(&nombre(p)) || p.is_file() && { let c = cabeza(p); c.starts_with(b"UnityFS") || es_modelo(&nombre(p), &c) };
+    let vale = |p: &Path| suyo(&nombre(p)) || p.is_file() && { let c = cabeza(p); c.starts_with(b"UnityFS") || es_modelo(&nombre(p), &c) || formatos::cual(&nombre(p), &c).is_some() };
     let l = dentro(d);
     suyo(&nombre(d)) || l.iter().any(|p| vale(p)) || l.iter().filter(|p| p.is_dir()).take(20).any(|p| dentro(p).iter().any(|p| vale(p)))
 }
@@ -301,6 +305,34 @@ struct Grupo {
     piezas: Vec<(PathBuf, String, String)>,
 }
 
+type Nuevo = (Mod, Vec<(PathBuf, String)>);
+
+fn convertir(aparte: &Path, mut otros: Vec<(Formato, Suelto)>, cerca: &mut Cerca, nuevos: &mut Vec<Nuevo>) -> Result<()> {
+    let tronco = |n: &str| sin_extension(n).to_lowercase();
+    otros.sort_by_key(|x| x.0);
+    let mut ya: Vec<String> = nuevos.iter().map(|x| tronco(&x.0.nombre)).collect();
+    let mut fallo = None;
+    for (i, (f, a)) in otros.into_iter().enumerate() {
+        let nombre = sin_extension(ultimo(&a.ruta)).to_owned();
+        if ya.contains(&nombre.to_lowercase()) || ya.len() >= MODELOS {
+            continue;
+        }
+        if !a.en.starts_with(aparte) {
+            cerca.mirar_al_lado(&a.en);
+        }
+        match formatos::a_glb(&a.en, f, cerca) {
+            Ok(b) => {
+                let (en, archivo) = (aparte.join(format!("hecho{i}")), format!("{nombre}.glb"));
+                std::fs::write(&en, b).context("No he podido guardar el mod")?;
+                nuevos.push((Mod { nombre: nombre.clone(), modelo: Some(archivo.clone()), ..Default::default() }, vec![(en, archivo)]));
+                ya.push(nombre.to_lowercase());
+            }
+            Err(e) => fallo = Some(e),
+        }
+    }
+    fallo.filter(|_| nuevos.is_empty()).map_or(Ok(()), Err)
+}
+
 fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: impl Fn(&[Pieza]) -> Result<Vec<Option<String>>>) -> Result<Vec<Mod>> {
     let mut fichas: BTreeMap<String, Ficha> = BTreeMap::new();
     for f in FICHAS {
@@ -325,8 +357,9 @@ fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: 
             _ => String::new(),
         }
     };
-    let mut nuevos: Vec<(Mod, Vec<(PathBuf, String)>)> = vec![];
-    let (mut del_juego, mut puestas) = (vec![], vec![]);
+    let mut nuevos: Vec<Nuevo> = vec![];
+    let (mut del_juego, mut puestas, mut otros) = (vec![], vec![], vec![]);
+    let mut cerca = Cerca::nueva(archivos.iter().map(|a| (a.ruta.clone(), a.en.clone())));
     for a in archivos {
         let (nombre, c) = (ultimo(&a.ruta).to_owned(), cabeza(&a.en));
         if es_modelo(&nombre, &c) {
@@ -335,7 +368,13 @@ fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: 
             del_juego.push((a.en, a.ruta));
         } else if c.starts_with(b"\x89PNG") && let Some(i) = imagen(&nombre) {
             puestas.push((a, i));
+        } else if let Some(f) = formatos::cual(&nombre, &c) {
+            otros.push((f, a));
         }
+    }
+    if del_juego.is_empty() && !otros.is_empty() {
+        convertir(aparte, otros, &mut cerca, &mut nuevos)?;
+        puestas.clear();
     }
     if !del_juego.is_empty() {
         let cuales = identificar(&del_juego)?;
@@ -400,7 +439,7 @@ fn anadir_desde(mods: &Path, aparte: &Path, archivos: Vec<Suelto>, identificar: 
         }
         nuevos.push((m, l));
     }
-    ensure!(!nuevos.is_empty(), "Ahí no hay ningún modelo que conozca (.glb, .vrm o archivos del juego)");
+    ensure!(!nuevos.is_empty(), "Ahí no hay ningún modelo que conozca (.glb, .vrm, .blend, .fbx, .pmx, .dae, .obj o archivos del juego)");
     let mut r = vec![];
     for (mut m, l) in nuevos {
         let limpio: String = m.nombre.chars().map(|c| if c.is_alphanumeric() || "-_ ".contains(c) { c } else { '_' }).take(40).collect();
@@ -446,6 +485,20 @@ mod pruebas {
             w.write_all(b).unwrap();
         }
         w.finish().unwrap();
+    }
+
+    #[test]
+    fn otros_formatos() {
+        let (d, aparte) = (carpeta("formatos"), carpeta("formatos-aparte"));
+        let obj = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        zip(&d.join("a.zip"), &[("x/uno.obj", obj), ("x/uno.blend", include_bytes!("formatos/cubo.blend")), ("x/tex_bdy1017_00_diff.png", b"\x89PNG\r\n\x1a\n")]);
+        let l = juntar(&aparte, vec![d.join("a.zip")]).unwrap();
+        let mods = anadir_desde(&d.join("mods"), &aparte, l, conocer).unwrap();
+        assert_eq!(mods.len(), 1);
+        assert_eq!(mods[0].modelo.as_deref(), Some("uno.glb"));
+        assert!(es_modelo("uno.glb", &std::fs::read(mods[0].carpeta.join("uno.glb")).unwrap()));
+        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(&aparte).unwrap();
     }
 
     fn conocer(l: &[Pieza]) -> Result<Vec<Option<String>>> {
