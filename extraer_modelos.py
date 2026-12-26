@@ -851,23 +851,86 @@ class ExportadorChibi(Exportador):
         if sin_hueso:
             self.avisos.append(f"los bailes mueven {len(sin_hueso)} huesos que este chibi no tiene")
 
+EXPRESIONES = {
+    "_eyebrowTarget": "Base WaraiA WaraiB WaraiC WaraiD IkariA KanasiA DoyaA DereA OdorokiA OdorokiB JitoA KomariA KusyoA "
+                      "UreiA RunA RunB SeriousA SeriousB ShiwaA ShiwaB".split(),
+    "_eyeTarget": "Base HalfA CloseA HalfB HalfC WaraiA WaraiB WaraiC WaraiD IkariA KanasiA DereA OdorokiA OdorokiB "
+                  "OdorokiC JitoA KusyoA UreiA RunA".split(),
+    "_mouthTarget": "Base Normal CheekA_L CheekA_R WaraiA WaraiB WaraiC WaraiD WaraiE IkariA IkariB KanasiA DoyaA DereA "
+                    "OdorokiA OdorokiB JitoA KomariA KusyoA_L KusyoA_R KusyoB_L KusyoB_R UreiA TalkA_A_S TalkA_A_L "
+                    "TalkA_I_S TalkA_I_L TalkA_U_S TalkA_U_L TalkA_E_S TalkA_E_L TalkA_O_S TalkA_O_L".split()}
+
+def multiplicar(a, b) -> np.ndarray:
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    return np.array([*(a[3] * b[:3] + b[3] * a[:3] + np.cross(a[:3], b[:3])), a[3] * b[3] - a[:3] @ b[:3]])
+
+def giro_de_maya(grados) -> np.ndarray:
+    x, y, z = ([*(np.eye(3)[i] * np.sin(np.radians(g) / 2)), np.cos(np.radians(g) / 2)] for i, g in enumerate(grados))
+    return multiplicar(z, multiplicar(y, x)) * [1, -1, -1, 1]
+
+def leer_mezcla(texto: str) -> list[tuple[str, float]]:
+    return [(n, int(p) / 100 if p else 1.0) for n, _, p in (x.partition("__") for x in texto.split("|"))]
+
+def leer_caras(con) -> tuple[dict, dict]:
+    caras = {r["label"]: [("_eyebrowTarget", leer_mezcla(r["eyebrow_l"])), ("_eyeTarget", leer_mezcla(r["eye_l"])),
+                          ("_mouthTarget", leer_mezcla(r["mouth"]))]
+             for r in con.execute("select label, eyebrow_l, eye_l, mouth from face_type_data")}
+    de_cada = {"quieta": "WaraiA"}
+    for r in con.execute("select label, body_motion, chara_face_type from mini_motion_set where label like 'Jukebox%'"):
+        de_cada["umazing" if r["label"] == "Jukebox17" else f"{r['label']}_{r['body_motion']}"] = r["chara_face_type"]
+    de_cada = {b: c for b, c in de_cada.items() if c in caras}
+    return {c: caras[c] for c in sorted(set(de_cada.values()))}, de_cada
+
 class ExportadorNormal(Exportador):
 
     def exportar(self) -> dict:
         total = self.anadir_prefab(self.p)
-        huesos = {r.rsplit("/", 1)[-1]: n for r, n in self.rutas.items()}
+        huesos, cabeza = {r.rsplit("/", 1)[-1]: n for r, n in self.rutas.items()}, None
         for pieza in self.t["piezas"]:
             p = Paquete(self.persistent, pieza)
             if p.principal is None:
                 raise ValueError(f"falta la pieza {pieza[0].nombre}")
+            cabeza = cabeza or p
             suma = self.anadir_prefab(p, huesos)
             total = {k: total[k] + suma[k] for k in total}
         for n in self.g.j["scenes"][0]["nodes"]:
             nodo = self.g.j["nodes"][n]
             nodo["scale"] = [x * self.t["estatura"] for x in nodo.get("scale", [1, 1, 1])]
-        self.g.j["extras"] = {"tela": [t for a in self.t["telas"] if (t := self.leer_tela(a))]}
+        self.g.j["extras"] = {"tela": [t for a in self.t["telas"] if (t := self.leer_tela(a))],
+                              "caras": self.leer_caras(cabeza, {n["name"]: i for i, n in enumerate(self.g.j["nodes"])}), "bailes": self.t["bailes"]}
         self.g.guardar(self.t["destino"])
         return total
+
+    def leer_caras(self, cabeza: "Paquete", huesos: dict) -> dict:
+        tabla = None
+        for f in (cabeza.principal, *cabeza._originales.values()):
+            for o in f.objects.values() if tabla is None else ():
+                try:
+                    if o.type.name == "MonoBehaviour" and "_mouthTarget" in (x := o.read_typetree()):
+                        tabla = x
+                except Exception as e:
+                    self.avisos.append(f"no se lee una parte de la cabeza: {e}")
+        if tabla is None:
+            self.avisos.append("la cabeza no trae expresiones")
+            return {}
+        sumas = {}
+        for cara, partes in self.t["caras"].items():
+            sumas[cara] = suma = collections.defaultdict(lambda: np.zeros((3, 3)))
+            for parte, mezcla in partes:
+                for cual, peso in mezcla:
+                    n = EXPRESIONES[parte].index(cual) if cual in EXPRESIONES[parte] else 0
+                    if 0 < n < len(tabla[parte]):
+                        for h in (h for g in tabla[parte][n]["_faceGroupInfo"] for h in g["_trsArray"]):
+                            suma[h["_path"]] += [[h[c][e] * peso for e in "xyz"] for c in ("_position", "_rotation", "_scale")]
+        mueven = sorted({h for s in sumas.values() for h, v in s.items() if h in huesos and np.abs(v).max() > 1e-6})
+
+        def colocar(h, sitio, giro, escala):
+            nodo = self.g.j["nodes"][huesos[h]]
+            return {"hueso": h,
+                    "sitio": np.round(nodo.get("translation", [0, 0, 0]) + sitio * [-1, 1, 1], 6).tolist(),
+                    "giro": np.round(multiplicar(nodo.get("rotation", [0, 0, 0, 1]), giro_de_maya(giro)), 6).tolist(),
+                    "escala": np.round(np.maximum(nodo.get("scale", [1, 1, 1]) + escala, 0), 6).tolist()}
+        return {cara: [colocar(h, *suma[h]) for h in mueven] for cara, suma in sumas.items()}
 
     def leer_tela(self, a: Asset) -> dict | None:
         p = Paquete(self.persistent, [a])
@@ -1081,7 +1144,7 @@ def tareas_de_personajes(filtros, assets, deps, nombres, con, bailes, salida: Pa
             + tareas_de_normales(*comunes[:5], salida))
 
 def tareas_de_normales(filtros, assets, deps, nombres, con, salida: Path, mas: tuple = ()) -> list[dict]:
-    tareas, texturas = [], collections.defaultdict(list)
+    tareas, texturas, (caras, bailes) = [], collections.defaultdict(list), leer_caras(con)
     for n in sorted(assets):
         if n.startswith("3d/chara/") and "/textures/" in n and re.search("(_diff|_cheek0)$", n):
             texturas[n.split("/textures/")[0]].append(assets[n])
@@ -1121,7 +1184,7 @@ def tareas_de_normales(filtros, assets, deps, nombres, con, salida: Path, mas: t
                            "piezas": [con_dependencias(x, assets, deps) for x in piezas],
                            "texturas": {k: v for k, v in fijas.items() if v}, "estatura": r["scale"] / 160,
                            "sueltas": [a for c in carpetas for a in texturas[c]], "variantes": [], "mapas": False,
-                           "telas": [assets[x] for x in telas if x in assets],
+                           "telas": [assets[x] for x in telas if x in assets], "caras": caras, "bailes": bailes,
                            "destino": salida / "jukebox" / "normales" / f"{i}{sufijo}.glb"})
     return tareas
 

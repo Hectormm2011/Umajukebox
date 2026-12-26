@@ -31,7 +31,7 @@ pub fn cache(base: &Path) -> PathBuf {
 
 impl Despensa {
     pub fn nueva(base: &Path) -> Self {
-        let (d, v) = (cache(base), env!("CARGO_PKG_VERSION"));
+        let (d, v) = (cache(base), concat!(env!("CARGO_PKG_VERSION"), "-2"));
         if std::fs::read_to_string(d.join("version")).ok().as_deref() != Some(v) {
             let _ = std::fs::remove_dir_all(&d);
             let _ = std::fs::create_dir_all(&d).and_then(|_| std::fs::write(d.join("version"), v));

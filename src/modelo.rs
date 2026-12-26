@@ -69,6 +69,8 @@ pub struct Modelo {
     pub escala: f32,
     pub(crate) raiz: Mat4,
     tela: Option<Tela>,
+    caras: HashMap<String, Vec<Rasgo>>,
+    cara_de: HashMap<String, String>,
 }
 
 pub struct Capa<'a> {
@@ -104,6 +106,18 @@ impl Uso {
 #[derive(serde::Deserialize)]
 struct Extras {
     tela: Vec<Pieza>,
+    #[serde(default)]
+    caras: HashMap<String, Vec<Rasgo>>,
+    #[serde(default)]
+    bailes: HashMap<String, String>,
+}
+
+#[derive(serde::Deserialize)]
+struct Rasgo {
+    hueso: String,
+    sitio: [f32; 3],
+    giro: [f32; 4],
+    escala: [f32; 3],
 }
 
 impl Modelo {
@@ -253,12 +267,13 @@ impl Modelo {
             })
             .collect::<Result<_>>()?;
         let imagenes = usos.iter().map(|u| u.aplicar(&imagenes[u.imagen])).collect();
-        let mut m = Self { nodos, orden, mallas, pieles, imagenes, animaciones, escala: 1.0, raiz: Mat4::IDENTITY, tela: None };
-        if let Some(piezas) = doc.as_json().extras.as_ref().and_then(|x| serde_json::from_str::<Extras>(x.get()).ok()) {
+        let mut m = Self { nodos, orden, mallas, pieles, imagenes, animaciones, escala: 1.0, raiz: Mat4::IDENTITY, tela: None, caras: HashMap::new(), cara_de: HashMap::new() };
+        if let Some(suyo) = doc.as_json().extras.as_ref().and_then(|x| serde_json::from_str::<Extras>(x.get()).ok()) {
             let quieto = m.postura(&[]);
             let k = 1.0 / m.nodos.iter().position(|n| n.nombre == "Hip").map_or(1.0, |c| quieto[c].x_axis.truncate().length());
             let quieto: Vec<Mat4> = quieto.into_iter().map(|g| Mat4::from_scale(Vec3::splat(k)) * g).collect();
-            m.tela = Tela::nueva(piezas.tela, &m.nodos, &m.orden, &m.mallas, &quieto, &m.pieles);
+            m.tela = Tela::nueva(suyo.tela, &m.nodos, &m.orden, &m.mallas, &quieto, &m.pieles);
+            (m.caras, m.cara_de) = (suyo.caras, suyo.bailes);
         }
         Ok(m)
     }
@@ -306,6 +321,22 @@ impl Modelo {
             });
         }
         self.bailar_como(chibi);
+        self.poner_caras();
+    }
+
+    fn poner_caras(&mut self) {
+        let mios: HashMap<&str, usize> = self.nodos.iter().enumerate().map(|(i, n)| (n.nombre.as_str(), i)).collect();
+        for (nombre, a) in &mut self.animaciones {
+            let baile = nombre.rsplit_once('_').map_or(nombre.as_str(), |x| x.0);
+            for r in self.cara_de.get(baile).and_then(|c| self.caras.get(c)).into_iter().flatten() {
+                let Some(&nodo) = mios.get(r.hueso.as_str()) else { continue };
+                a.canales.extend([
+                    (Propiedad::Mover, Vec3::from(r.sitio).extend(0.0)),
+                    (Propiedad::Girar, r.giro.into()),
+                    (Propiedad::Escalar, Vec3::from(r.escala).extend(0.0)),
+                ].map(|(propiedad, v)| Canal { nodo, propiedad, tiempos: vec![0.0], valores: vec![v], escalon: true }));
+            }
+        }
     }
 
     pub fn postura(&self, capas: &[Capa]) -> Vec<Mat4> {
@@ -335,6 +366,7 @@ impl Modelo {
                 match c.propiedad {
                     Propiedad::Mover => l.0 = l.0.lerp(v.truncate(), capa.peso),
                     Propiedad::Girar => l.1 = l.1.slerp(Quat::from_vec4(v).normalize(), capa.peso),
+                    Propiedad::Escalar if l.2 != Vec3::ZERO && v.truncate() != Vec3::ZERO => l.2 = l.2.lerp(v.truncate(), capa.peso),
                     Propiedad::Escalar if capa.peso >= 0.5 => l.2 = v.truncate(),
                     Propiedad::Escalar => {}
                 }
